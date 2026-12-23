@@ -1,0 +1,27 @@
+{
+  "name": "descriptionstudio",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "DescriptionStudio — Facebook Description Generator, Library & Content Planner",
+  "descriptionstudio": {
+    "updateRepo": "ORINAL56/DescriptionStudio"
+  },
+  "scripts": {
+    "dev:server": "node --watch server/index.js",
+    "dev:client": "npm --prefix client run dev",
+    "build": "npm --prefix client run build",
+    "build:exe": "node scripts/build-exe.mjs",
+    "build:company-pack": "node scripts/build-company-pack.mjs",
+    "start": "node server/index.js",
+    "test": "node --test server/tests/*.test.js"
+  },
+  "dependencies": {
+    "cors": "^2.8.5",
+    "express": "^5.1.0",
+    "jszip": "^3.10.1"
+  },
+  "devDependencies": {
+    "rcedit": "^5.0.2"
+  }
+}

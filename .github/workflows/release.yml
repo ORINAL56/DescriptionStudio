@@ -1,0 +1,58 @@
+name: Release DescriptionStudio Windows EXE
+
+on:
+  push:
+    tags:
+      - 'v*.*.*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-and-release:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install root dependencies
+        run: npm ci
+
+      - name: Install client dependencies
+        run: npm --prefix client ci
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build standalone Windows executable
+        run: npm run build:exe
+
+      - name: Headless smoke check
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path build\ci-smoke-test | Out-Null
+          Copy-Item -Force release\DescriptionStudio.exe build\ci-smoke-test\DescriptionStudio.exe
+          Start-Process -FilePath build\ci-smoke-test\DescriptionStudio.exe -ArgumentList '--headless-check' -Wait -NoNewWindow
+          $report = Get-Content build\ci-smoke-test\data\headless-check.json -Raw | ConvertFrom-Json
+          Write-Host ($report | ConvertTo-Json -Depth 5)
+          if (-not $report.ok -or $report.iconStatus -ne 200) {
+            throw "Headless smoke check failed!"
+          }
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release/DescriptionStudio.exe
+            release/SHA256SUMS.txt
+            release/latest.json
