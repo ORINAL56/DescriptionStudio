@@ -412,7 +412,9 @@ export async function publishToFacebook(
     };
   }
 
-  // Case 2: Image post (1 photo or multi-photo preserving exact order)
+  // Case 2: Image post (1 or more photos via two-step /photos -> /feed with attached_media)
+  // Using /feed + attached_media ensures single-photo scheduled posts get timeline_visibility: "normal"
+  // and appear in Meta Business Suite Planner, while also preserving exact multi-photo ordering.
   if (mediaType === 'image') {
     const effectiveImages =
       mediaItems.length > 0
@@ -421,51 +423,7 @@ export async function publishToFacebook(
         ? [{ url: post.image_url, kind: 'image' }]
         : [];
 
-    if (effectiveImages.length === 1) {
-      const resolved = resolveMediaFile(effectiveImages[0], mediaDir);
-      if (!resolved) {
-        throw new Error('ไม่พบรูปภาพประกอบสำหรับส่งขึ้น Facebook');
-      }
-      const formData = new FormData();
-      formData.append('access_token', fbToken);
-      formData.append('caption', message);
-      formData.append('published', isScheduled ? 'false' : 'true');
-      if (isScheduled && scheduledUnix) {
-        formData.append('scheduled_publish_time', String(scheduledUnix));
-      }
-      if (resolved.buffer) {
-        formData.append(
-          'source',
-          new Blob([resolved.buffer], { type: resolved.mimeType }),
-          resolved.originalName || resolved.filename,
-        );
-      } else if (resolved.externalUrl) {
-        formData.append('url', resolved.externalUrl);
-      }
-
-      const res = await fetch(`${fbGraphBase}/${encodeURIComponent(fbPageId)}/photos`, {
-        method: 'POST',
-        body: formData,
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok || data?.error) {
-        throw new Error(extractFbError(data, res.status));
-      }
-      const postId = data.post_id || data.id || '';
-      return {
-        status: isScheduled ? 'scheduled' : 'published',
-        mode: isScheduled ? 'scheduled' : 'immediate',
-        post_id: postId,
-        permalink: postId ? `https://www.facebook.com/${postId}` : '',
-        scheduled_for: isScheduled && targetDate ? targetDate.toISOString() : null,
-        published_at: !isScheduled ? localDateKey(now) : null,
-        error: '',
-        updated_at: now.toISOString(),
-      };
-    }
-
-    if (effectiveImages.length >= 2) {
-      // Two-step upload preserving exact order via attached_media[0..N-1]
+    if (effectiveImages.length >= 1) {
       const mediaFbids = [];
       for (const item of effectiveImages) {
         const resolved = resolveMediaFile(item, mediaDir);
@@ -496,7 +454,7 @@ export async function publishToFacebook(
       }
 
       if (mediaFbids.length === 0) {
-        throw new Error('ไม่สามารถอัปโหลดรูปภาพขึ้น Facebook ได้');
+        throw new Error('ไม่พบรูปภาพประกอบสำหรับส่งขึ้น Facebook');
       }
 
       const feedForm = new FormData();

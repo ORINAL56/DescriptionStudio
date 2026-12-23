@@ -58,7 +58,7 @@ export default function UpdatePanel({
   const [applying, setApplying] = useState(false);
   const [restarting, setRestarting] = useState(false);
   const [savingRepo, setSavingRepo] = useState(false);
-  const [showGuide, setShowGuide] = useState(false);
+  const [showAdvanced, setShowAdvanced] = useState(false);
 
   const [repoInput, setRepoInput] = useState(
     updateInfo?.update_repo || settings?.update_repo || '',
@@ -217,7 +217,7 @@ export default function UpdatePanel({
       if (onRefreshSettings) await onRefreshSettings();
       const freshInfo = await api.getUpdateInfo();
       syncInfoUp(freshInfo);
-      notify('success', 'บันทึกการตั้งค่า GitHub Releases เรียบร้อย');
+      notify('success', 'บันทึกการตั้งค่าอัปเดตเรียบร้อย');
     } catch (err) {
       setErrorBanner(err.message || 'บันทึกการตั้งค่าอัปเดตไม่สำเร็จ');
       notify('error', err.message || 'บันทึกการตั้งค่าอัปเดตไม่สำเร็จ');
@@ -355,7 +355,7 @@ export default function UpdatePanel({
                   }`}
                 >
                   <HardDrive className="h-3 w-3" />
-                  {canAutoInstall ? 'Portable .exe — อัปเดตอัตโนมัติได้' : 'โหมด Dev (รันจากโค้ด)'}
+                  {canAutoInstall ? 'พร้อมอัปเดตอัตโนมัติ' : 'โหมดทดสอบ'}
                 </span>
               </div>
               <p className="text-xs text-slate-500 mt-0.5">
@@ -405,7 +405,7 @@ export default function UpdatePanel({
                     คุณกำลังใช้งานเวอร์ชันล่าสุดอยู่แล้ว (v{currentVersion})
                   </div>
                   <div className="text-xs text-slate-500 mt-0.5">
-                    Release ล่าสุดบน {lastCheck.repo}: {lastCheck.tag_name}
+                    เวอร์ชันล่าสุด: {lastCheck.tag_name}
                     {lastCheck.published_at ? ` · เผยแพร่ ${formatThaiDate(lastCheck.published_at)}` : ''}
                   </div>
                 </div>
@@ -417,7 +417,7 @@ export default function UpdatePanel({
                   rel="noreferrer"
                   className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
                 >
-                  เปิดหน้า Release <ExternalLink className="h-3.5 w-3.5" />
+                  ดูรายละเอียดเวอร์ชัน <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
             </div>
@@ -441,9 +441,7 @@ export default function UpdatePanel({
                     )}
                     <span className="inline-flex items-center gap-1 text-emerald-700">
                       <ShieldCheck className="h-3.5 w-3.5" />
-                      {lastCheck.expected_sha256
-                        ? 'มี SHA-256 สำหรับตรวจสอบความถูกต้อง'
-                        : 'ตรวจสอบ PE Signature (.exe) อัตโนมัติ'}
+                      ตรวจสอบความปลอดภัยของไฟล์อัตโนมัติ
                     </span>
                   </div>
                 </div>
@@ -454,7 +452,7 @@ export default function UpdatePanel({
                     rel="noreferrer"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 hover:bg-slate-100 px-3 py-1.5 text-xs font-semibold text-slate-700"
                   >
-                    หน้า Release บน GitHub <ExternalLink className="h-3.5 w-3.5" />
+                    ดูรายละเอียดเวอร์ชัน <ExternalLink className="h-3.5 w-3.5" />
                   </a>
                 )}
               </div>
@@ -512,11 +510,6 @@ export default function UpdatePanel({
                       style={{ width: `${Math.min(100, Math.max(0, liveState?.percent || 0))}%` }}
                     />
                   </div>
-                  {liveState?.staged_sha256 && (
-                    <div className="text-[11px] text-slate-500 break-all">
-                      SHA-256: <span className="font-mono">{liveState.staged_sha256}</span>
-                    </div>
-                  )}
                 </div>
               )}
 
@@ -536,11 +529,11 @@ export default function UpdatePanel({
                         ) : (
                           <RotateCcw className="h-4 w-4" />
                         )}
-                        สำรองฐานข้อมูล & รีสตาร์ทเพื่ออัปเดตทันที
+                        อัปเดตและรีสตาร์ททันที
                       </button>
                     ) : (
                       <div className="rounded-xl border border-amber-200 bg-amber-50 px-3.5 py-2 text-xs text-amber-800">
-                        ดาวน์โหลดและตรวจสอบไฟล์ผ่านแล้ว (โหมด Dev ไม่สามารถแทนที่ .exe อัตโนมัติได้ — กรุณาดาวน์โหลดไฟล์จากหน้า Release หรืออัปเดตผ่าน Git)
+                        ดาวน์โหลดไฟล์อัปเดตเรียบร้อยแล้ว (ไม่สามารถติดตั้งอัตโนมัติในโหมดทดสอบได้)
                       </div>
                     )}
                     <button
@@ -580,59 +573,14 @@ export default function UpdatePanel({
         </div>
       )}
 
-      {/* GitHub Repository Configuration */}
+      {/* Update Preferences & Advanced Source Settings */}
       <form
         onSubmit={handleSaveConfig}
         className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4"
       >
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-            <GitBranch className="h-4 w-4 text-blue-600" /> ตั้งค่าแหล่งอัปเดต (GitHub Releases)
-          </h3>
-          {info?.has_github_token ? (
-            <div className="flex items-center gap-2">
-              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                บันทึก Token แล้ว ({info.github_token_masked})
-              </span>
-              <button
-                type="button"
-                onClick={handleClearToken}
-                className="text-xs text-rose-600 hover:underline cursor-pointer"
-              >
-                ลบ Token
-              </button>
-            </div>
-          ) : (
-            <span className="text-xs text-slate-400">Public Repo ไม่ต้องใส่ Token</span>
-          )}
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              GitHub Repository (owner/repo หรือวาง URL)
-            </label>
-            <input
-              type="text"
-              value={repoInput}
-              onChange={(e) => setRepoInput(e.target.value)}
-              placeholder="เช่น owner/DescriptionStudio"
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="block text-xs font-semibold text-slate-600 mb-1">
-              GitHub Token (ไม่บังคับ — สำหรับ Private Repo)
-            </label>
-            <input
-              type="password"
-              value={tokenInput}
-              onChange={(e) => setTokenInput(e.target.value)}
-              placeholder="ghp_... หรือ github_pat_..."
-              className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
-            />
-          </div>
-        </div>
+        <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
+          <GitBranch className="h-4 w-4 text-blue-600" /> ตั้งค่าการอัปเดตอัตโนมัติ
+        </h3>
 
         <label className="flex items-start gap-3 cursor-pointer">
           <input
@@ -646,7 +594,7 @@ export default function UpdatePanel({
               ตรวจสอบอัปเดตอัตโนมัติเมื่อเปิดโปรแกรม
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              ตรวจสอบเงียบๆ เบื้องหลังเมื่อมีอินเทอร์เน็ตและแจ้งเตือนเป็นหน้าต่างกลางจอหากพบเวอร์ชันใหม่
+              ตรวจสอบเมื่อเชื่อมต่ออินเทอร์เน็ต และแจ้งเตือนเป็นหน้าต่างกลางจอเมื่อมีเวอร์ชันใหม่
             </div>
           </div>
         </label>
@@ -660,13 +608,81 @@ export default function UpdatePanel({
           />
           <div>
             <div className="text-xs font-bold text-slate-900">
-              ดาวน์โหลดไฟล์อัปเดตเตรียมไว้เบื้องหลังอัตโนมัติ (โหมด .exe)
+              ดาวน์โหลดไฟล์อัปเดตเตรียมไว้ล่วงหน้าอัตโนมัติ
             </div>
             <div className="text-[11px] text-slate-500 mt-0.5">
-              โหลดและตรวจสอบ SHA-256 รอไว้เงียบๆ เพื่อให้กดปุ่มรีสตาร์ทอัปเดตได้ทันทีโดยไม่ต้องรอนาน
+              โหลดเตรียมไว้เงียบๆ เบื้องหลัง เพื่อให้กดรีสตาร์ทอัปเดตได้ทันทีโดยไม่ต้องรอนาน
             </div>
           </div>
         </label>
+
+        <div className="rounded-xl border border-slate-200 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setShowAdvanced((v) => !v)}
+            className="w-full flex items-center justify-between px-4 py-2.5 text-left text-xs font-semibold text-slate-700 bg-slate-50/70 hover:bg-slate-100/70 cursor-pointer"
+          >
+            <span>ตั้งค่าแหล่งอัปเดตขั้นสูง (สำหรับผู้ดูแลระบบ)</span>
+            {showAdvanced ? (
+              <ChevronUp className="h-4 w-4 text-slate-400" />
+            ) : (
+              <ChevronDown className="h-4 w-4 text-slate-400" />
+            )}
+          </button>
+
+          {showAdvanced && (
+            <div className="p-4 border-t border-slate-200 space-y-3">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-[11px] text-slate-500">
+                  ระบุแหล่งอัปเดตหากใช้งานเซิร์ฟเวอร์หรือคลังส่วนตัว
+                </span>
+                {info?.has_github_token ? (
+                  <div className="flex items-center gap-2">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      บันทึก Token แล้ว ({info.github_token_masked})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={handleClearToken}
+                      className="text-xs text-rose-600 hover:underline cursor-pointer"
+                    >
+                      ลบ Token
+                    </button>
+                  </div>
+                ) : (
+                  <span className="text-[11px] text-slate-400">Public Repo ไม่ต้องใส่ Token</span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    GitHub Repository (owner/repo หรือวาง URL)
+                  </label>
+                  <input
+                    type="text"
+                    value={repoInput}
+                    onChange={(e) => setRepoInput(e.target.value)}
+                    placeholder="เช่น owner/DescriptionStudio"
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-600 mb-1">
+                    GitHub Token (ไม่บังคับ — สำหรับ Private Repo)
+                  </label>
+                  <input
+                    type="password"
+                    value={tokenInput}
+                    onChange={(e) => setTokenInput(e.target.value)}
+                    placeholder="ghp_... หรือ github_pat_..."
+                    className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
+                  />
+                </div>
+              </div>
+            </div>
+          )}
+        </div>
 
         <div className="flex justify-end">
           <button
@@ -680,18 +696,18 @@ export default function UpdatePanel({
         </div>
       </form>
 
-      {/* Pre-Update SQLite Backups */}
+      {/* Pre-Update Backups */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-3">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-            <Database className="h-4 w-4 text-emerald-600" /> ไฟล์สำรองฐานข้อมูลก่อนอัปเดต (data/backups)
+            <Database className="h-4 w-4 text-emerald-600" /> ไฟล์สำรองข้อมูลก่อนอัปเดต
           </h3>
           <span className="text-[11px] text-slate-400">เก็บอัตโนมัติ 10 ไฟล์ล่าสุด</span>
         </div>
 
         {backups.length === 0 ? (
           <p className="text-xs text-slate-500">
-            ยังไม่มีไฟล์สำรอง — ระบบจะสำรองฐานข้อมูลด้วย <code className="font-mono">VACUUM INTO</code> อัตโนมัติทุกครั้งก่อนติดตั้งอัปเดตใหม่
+            ยังไม่มีไฟล์สำรอง — ระบบจะสำรองข้อมูลให้อัตโนมัติทุกครั้งก่อนติดตั้งเวอร์ชันใหม่
           </p>
         ) : (
           <div className="divide-y divide-slate-100 rounded-xl border border-slate-200 overflow-hidden">
@@ -706,44 +722,6 @@ export default function UpdatePanel({
                 </span>
               </div>
             ))}
-          </div>
-        )}
-      </div>
-
-      {/* Collapsible Release Guide */}
-      <div className="bg-white rounded-2xl border border-slate-200 shadow-xs overflow-hidden">
-        <button
-          type="button"
-          onClick={() => setShowGuide((v) => !v)}
-          className="w-full flex items-center justify-between px-5 py-3.5 text-left text-xs font-bold text-slate-800 hover:bg-slate-50 cursor-pointer"
-        >
-          <span>วิธีปล่อยเวอร์ชันใหม่ขึ้น GitHub Releases (3 ขั้นตอน)</span>
-          {showGuide ? (
-            <ChevronUp className="h-4 w-4 text-slate-400" />
-          ) : (
-            <ChevronDown className="h-4 w-4 text-slate-400" />
-          )}
-        </button>
-        {showGuide && (
-          <div className="px-5 pb-4 pt-1 border-t border-slate-100 space-y-2 text-xs text-slate-600 leading-relaxed">
-            <p>
-              <strong>1. เปลี่ยนเลขเวอร์ชันและเขียนสรุปอัปเดต</strong> ใน <code className="font-mono">package.json</code> (เช่น{' '}
-              <code className="font-mono">1.0.0 → 1.1.0</code>) และเขียนข้อสรุปภาษาไทยสั้นๆ ใน{' '}
-              <code className="font-mono">RELEASE_NOTES.md</code> จากนั้น Commit โค้ดขึ้น GitHub
-            </p>
-            <p>
-              <strong>2. ติด Tag และ Push</strong> เช่น{' '}
-              <code className="font-mono px-1.5 py-0.5 rounded bg-slate-100 text-slate-800">
-                git tag v1.1.0 && git push origin main --tags
-              </code>
-            </p>
-            <p>
-              <strong>3. รอ GitHub Actions สร้าง Release อัตโนมัติ</strong> — Workflow{' '}
-              <code className="font-mono">.github/workflows/release.yml</code> จะรันเทสต์ Build{' '}
-              <code className="font-mono">DescriptionStudio.exe</code> พร้อมสร้าง{' '}
-              <code className="font-mono">SHA256SUMS.txt</code> และ{' '}
-              <code className="font-mono">latest.json</code> ให้อัตโนมัติ จากนั้นทุกเครื่องกดอัปเดตได้ทันที!
-            </p>
           </div>
         )}
       </div>

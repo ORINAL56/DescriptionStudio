@@ -453,6 +453,8 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
     assert.equal(putCall.size, Buffer.from('FAKE_MP4_VIDEO_BYTES').length);
 
     // 2. Trying to force YouTube on an image post returns a clean error without crashing Facebook
+    // Also verify single-photo scheduled Facebook posts use two-step /photos -> /feed with attached_media[0]
+    fbRequests = [];
     const imgOnly = await api('/api/planner', {
       method: 'POST',
       body: JSON.stringify({
@@ -476,6 +478,17 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
     assert.equal(mixedPub.body.results.facebook.status, 'scheduled');
     assert.equal(mixedPub.body.results.youtube.status, 'failed');
     assert.match(mixedPub.body.results.youtube.error, /วิดีโอ/);
+
+    const singlePhotoCalls = fbRequests.filter((r) => r.endpoint === 'photos');
+    const singleFeedCalls = fbRequests.filter((r) => r.endpoint === 'feed');
+    assert.equal(singlePhotoCalls.length, 1);
+    assert.equal(singlePhotoCalls[0].published, 'false');
+    assert.equal(singlePhotoCalls[0].raw.includes('scheduled_publish_time'), false);
+    assert.equal(singleFeedCalls.length, 1);
+    assert.ok(singleFeedCalls[0].raw.includes('name="attached_media[0]"'));
+    assert.ok(singleFeedCalls[0].raw.includes(`"media_fbid":"${singlePhotoCalls[0].fbid}"`));
+    assert.match(singleFeedCalls[0].raw, /name="published"\r?\n\r?\nfalse/);
+    assert.ok(singleFeedCalls[0].raw.includes('name="scheduled_publish_time"'));
   });
 
   it('detects User Token vs Page Token and exchanges for a Never-Expiring Facebook Page Token', async () => {

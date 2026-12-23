@@ -295,7 +295,7 @@ export function createUpdateManager({
     if (state.status !== 'downloading' && state.status !== 'applying' && state.status !== 'restarting') {
       state.status = 'checking';
       state.error = '';
-      state.message = `กำลังตรวจสอบเวอร์ชันล่าสุดจาก ${cleanRepo}...`;
+      state.message = 'กำลังตรวจสอบเวอร์ชันล่าสุด...';
     }
 
     try {
@@ -482,7 +482,7 @@ export function createUpdateManager({
         fileStream = null;
 
         state.status = 'verifying';
-        state.message = 'กำลังตรวจสอบความสมบูรณ์ของไฟล์อัปเดต (PE Signature & SHA-256)...';
+        state.message = 'กำลังตรวจสอบความสมบูรณ์และความปลอดภัยของไฟล์อัปเดต...';
 
         const stat = fs.statSync(stagedPath);
         if (stat.size < minExeBytes) {
@@ -510,9 +510,7 @@ export function createUpdateManager({
 
         state.status = 'ready_to_apply';
         state.percent = 100;
-        state.message = state.expected_sha256
-          ? `ดาวน์โหลดและตรวจสอบ SHA-256 ผ่านแล้ว พร้อมอัปเดตเป็น v${checkResult.latest_version}`
-          : `ดาวน์โหลดและตรวจสอบไฟล์ .exe ผ่านแล้ว พร้อมอัปเดตเป็น v${checkResult.latest_version}`;
+        state.message = `ดาวน์โหลดและตรวจสอบความถูกต้องเรียบร้อย พร้อมอัปเดตเป็น v${checkResult.latest_version}`;
       } catch (err) {
         if (fileStream) {
           try {
@@ -577,7 +575,7 @@ export function createUpdateManager({
 
     state.status = 'backing_up';
     state.error = '';
-    state.message = 'กำลังสำรองฐานข้อมูล SQLite ก่อนอัปเดต...';
+    state.message = 'กำลังสำรองข้อมูลก่อนอัปเดต...';
 
     let backup;
     try {
@@ -596,7 +594,7 @@ export function createUpdateManager({
     }
 
     state.status = 'applying';
-    state.message = 'กำลังติดตั้งไฟล์ DescriptionStudio.exe เวอร์ชันใหม่...';
+    state.message = 'กำลังติดตั้งเวอร์ชันใหม่...';
 
     const oldPath = `${execPath}.old`;
     try {

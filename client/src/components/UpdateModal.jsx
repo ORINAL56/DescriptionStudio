@@ -244,7 +244,7 @@ export default function UpdateModal({ open, updateInfo, onUpdateInfoChange, onCl
               <div className="flex items-center gap-2 text-xs text-emerald-700 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">
                 <ShieldCheck className="h-4 w-4 shrink-0" />
                 <span>
-                  ข้อมูลเพจ โพสต์ แพลนเนอร์ และ API Key ในโฟลเดอร์ <code className="font-mono">data/</code> จะอยู่ครบเหมือนเดิม (สำรองอัตโนมัติก่อนอัปเดต)
+                  ข้อมูลเพจ โพสต์ แพลนเนอร์ และการตั้งค่าทั้งหมดของคุณจะอยู่ครบเหมือนเดิม (สำรองข้อมูลให้อัตโนมัติก่อนอัปเดต)
                 </span>
               </div>
 
@@ -344,7 +344,7 @@ export default function UpdateModal({ open, updateInfo, onUpdateInfoChange, onCl
                   </button>
                 ) : (
                   <span className="text-[11px] font-medium text-amber-700">
-                    โหมด Dev: ดาวน์โหลดจากหน้า Release แทน
+                    โหมดทดสอบ: ดาวน์โหลดไฟล์จากหน้าเวอร์ชันแทน
                   </span>
                 )
               ) : isDownloading ? (

@@ -198,7 +198,7 @@ export default function SettingsPage({
       <div>
         <h2 className="text-xl sm:text-2xl font-bold text-slate-900">ตั้งค่า & อัปเดตระบบ</h2>
         <p className="text-sm text-slate-500 mt-0.5">
-          ตั้งค่าผู้ให้บริการ AI, ซิงค์ไฟล์ และตรวจสอบอัปเดตเวอร์ชันใหม่แบบออนไลน์ผ่าน GitHub Releases
+          ตั้งค่าผู้ให้บริการ AI, การจัดเก็บไฟล์ และตรวจสอบอัปเดตเวอร์ชันใหม่
         </p>
       </div>
 
