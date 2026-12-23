@@ -1333,7 +1333,7 @@ export default function PostFormModal({
                             )}
                             {form.yt_is_shorts && form.target_platforms.includes('youtube') && (
                               <div className="text-slate-500 text-[10px]">
-                                * YouTube Shorts ยังไม่รองรับการตั้งปก Custom Thumbnail ผ่าน API (Facebook ใช้ปกนี้ได้ตามปกติ)
+                                * ระบบจะส่งรูปปกนี้ให้ทั้ง Facebook และ YouTube Shorts อัตโนมัติ (หากช่องผ่านเงื่อนไข YouTube)
                               </div>
                             )}
                           </div>

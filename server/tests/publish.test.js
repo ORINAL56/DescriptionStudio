@@ -555,14 +555,14 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
     assert.equal(ytThumbCall.videoId, 'MOCK_VID_42');
     assert.equal(ytThumbCall.size, coverBytes.length);
 
-    // 2. YouTube Shorts with thumbnail -> skips thumbnails/set and returns non-fatal warning
+    // 2. YouTube Shorts with thumbnail -> also calls thumbnails/set automatically
     ytRequests = [];
     const shortsPost = await api('/api/planner', {
       method: 'POST',
       body: JSON.stringify({
         page_id: tp.id,
         product_name: 'คลิป Shorts ทดสอบปก',
-        header: 'Shorts with cover warning',
+        header: 'Shorts with cover upload',
         description_text: 'ทดสอบ Shorts กับปกคลิป',
         planned_date: '2026-12-27',
         planned_time: '16:00',
@@ -579,8 +579,8 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
     });
     assert.equal(shortsPub.status, 200);
     assert.equal(shortsPub.body.ok, true);
-    assert.equal(shortsPub.body.results.youtube.thumbnail_applied, false);
-    assert.match(shortsPub.body.results.youtube.thumbnail_warning, /Shorts/);
-    assert.equal(ytRequests.some((r) => r.endpoint === 'thumbnails_set'), false);
+    assert.equal(shortsPub.body.results.youtube.thumbnail_applied, true);
+    assert.equal(shortsPub.body.results.youtube.thumbnail_warning, '');
+    assert.equal(ytRequests.some((r) => r.endpoint === 'thumbnails_set'), true);
   });
 });

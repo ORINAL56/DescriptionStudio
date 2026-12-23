@@ -799,9 +799,7 @@ export async function publishToYouTube(
     }
 
     if (resolvedThumb?.buffer) {
-      if (post.yt_is_shorts) {
-        thumbnailWarning = 'YouTube Shorts ไม่รองรับการตั้งปก Custom Thumbnail ผ่าน API (อัปโหลดคลิปสำเร็จแล้ว)';
-      } else if (resolvedThumb.buffer.length > 2 * 1024 * 1024) {
+      if (resolvedThumb.buffer.length > 2 * 1024 * 1024) {
         thumbnailWarning = 'รูปปกมีขนาดเกิน 2 MB ตามข้อกำหนด YouTube (อัปโหลดคลิปสำเร็จแล้ว กรุณาย่อรูปหรือตั้งปกใน YouTube Studio)';
       } else {
         try {
