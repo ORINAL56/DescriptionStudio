@@ -18,6 +18,7 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
   let mockBaseUrl;
   let fbRequests = [];
   let ytRequests = [];
+  let ytStatusPolls = 0;
   let photoIdSeq = 1000;
   let fakeNow = new Date(2026, 11, 22, 10, 0, 0); // 2026-12-22 10:00 local
 
@@ -175,6 +176,23 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
         return;
       }
 
+      if (url.pathname === '/yt/youtube/v3/videos' && req.method === 'GET') {
+        ytStatusPolls += 1;
+        const uploadStatus = ytStatusPolls % 2 === 1 ? 'uploaded' : 'processed';
+        ytRequests.push({
+          endpoint: 'videos_status',
+          videoId: url.searchParams.get('id'),
+          uploadStatus,
+        });
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            items: [{ id: url.searchParams.get('id'), status: { uploadStatus } }],
+          }),
+        );
+        return;
+      }
+
       if (url.pathname === '/yt/upload/youtube/v3/thumbnails/set' && req.method === 'POST') {
         ytRequests.push({
           endpoint: 'thumbnails_set',
@@ -184,7 +202,12 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
           size: rawBody.length,
         });
         res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ kind: 'youtube#thumbnailSetResponse', items: [] }));
+        res.end(
+          JSON.stringify({
+            kind: 'youtube#thumbnailSetResponse',
+            items: [{ default: {}, shortsAspectRatio: {} }],
+          }),
+        );
         return;
       }
 
@@ -206,6 +229,9 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
         fbVideoBase: `${mockBaseUrl}/fb-video`,
         ytOauthBase: `${mockBaseUrl}/yt-oauth`,
         ytApiBase: `${mockBaseUrl}/yt`,
+        ytThumbPollMs: 10,
+        ytThumbWaitMs: 2000,
+        ytThumbRetryMs: 10,
       },
     });
     db = created.db;
@@ -550,8 +576,13 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
     assert.ok(fbVideoCall);
     assert.ok(fbVideoCall.raw.includes('name="thumb"'));
 
-    const ytThumbCall = ytRequests.find((r) => r.endpoint === 'thumbnails_set');
-    assert.ok(ytThumbCall);
+    const ytThumbIdx = ytRequests.findIndex((r) => r.endpoint === 'thumbnails_set');
+    const ytProcessedIdx = ytRequests.findIndex(
+      (r) => r.endpoint === 'videos_status' && r.uploadStatus === 'processed',
+    );
+    assert.ok(ytProcessedIdx >= 0);
+    assert.ok(ytThumbIdx > ytProcessedIdx);
+    const ytThumbCall = ytRequests[ytThumbIdx];
     assert.equal(ytThumbCall.videoId, 'MOCK_VID_42');
     assert.equal(ytThumbCall.size, coverBytes.length);
 

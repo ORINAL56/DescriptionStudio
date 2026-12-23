@@ -564,6 +564,40 @@ export async function publishToFacebook(
   };
 }
 
+async function waitForYouTubeVideoProcessed({
+  ytApiBase,
+  accessToken,
+  videoId,
+  maxWaitMs = 60_000,
+  pollIntervalMs = 3_500,
+}) {
+  const deadline = Date.now() + maxWaitMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(
+        `${ytApiBase}/youtube/v3/videos?part=status&id=${encodeURIComponent(videoId)}`,
+        {
+          headers: { Authorization: `Bearer ${accessToken}` },
+          signal: AbortSignal.timeout(10_000),
+        },
+      );
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const uploadStatus = data?.items?.[0]?.status?.uploadStatus || '';
+        if (uploadStatus === 'processed' || uploadStatus === 'failed' || uploadStatus === 'rejected') {
+          return uploadStatus;
+        }
+      }
+    } catch {
+      // Transient polling error — keep trying until deadline
+    }
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
+    await new Promise((resolve) => setTimeout(resolve, Math.min(pollIntervalMs, remaining)));
+  }
+  return 'timeout';
+}
+
 /**
  * Exchange a Google OAuth2 refresh_token for a fresh access_token.
  */
@@ -803,18 +837,46 @@ export async function publishToYouTube(
         thumbnailWarning = 'รูปปกมีขนาดเกิน 2 MB ตามข้อกำหนด YouTube (อัปโหลดคลิปสำเร็จแล้ว กรุณาย่อรูปหรือตั้งปกใน YouTube Studio)';
       } else {
         try {
-          const thumbRes = await fetch(
-            `${ytApiBase}/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`,
-            {
-              method: 'POST',
-              headers: {
-                Authorization: `Bearer ${accessToken}`,
-                'Content-Type': resolvedThumb.mimeType,
+          // Wait until YouTube finishes processing the uploaded video so Shorts custom thumbnails (shortsAspectRatio) stick reliably
+          await waitForYouTubeVideoProcessed({
+            ytApiBase,
+            accessToken,
+            videoId,
+            maxWaitMs: options.ytThumbWaitMs ?? 60_000,
+            pollIntervalMs: options.ytThumbPollMs ?? 3_500,
+          });
+
+          const uploadThumbOnce = async () => {
+            const r = await fetch(
+              `${ytApiBase}/upload/youtube/v3/thumbnails/set?videoId=${encodeURIComponent(videoId)}&uploadType=media`,
+              {
+                method: 'POST',
+                headers: {
+                  Authorization: `Bearer ${accessToken}`,
+                  'Content-Type': resolvedThumb.mimeType,
+                },
+                body: resolvedThumb.buffer,
               },
-              body: resolvedThumb.buffer,
-            },
-          );
-          const thumbData = await thumbRes.json().catch(() => ({}));
+            );
+            const data = await r.json().catch(() => ({}));
+            return { res: r, data };
+          };
+
+          let { res: thumbRes, data: thumbData } = await uploadThumbOnce();
+          const isVerticalOrShorts =
+            Boolean(post.yt_is_shorts) ||
+            (Number(thumbItem.height || 0) > Number(thumbItem.width || 0));
+
+          if (
+            thumbRes.ok &&
+            !thumbData?.error &&
+            isVerticalOrShorts &&
+            !thumbData?.items?.[0]?.shortsAspectRatio
+          ) {
+            await new Promise((resolve) => setTimeout(resolve, options.ytThumbRetryMs ?? 3_000));
+            ({ res: thumbRes, data: thumbData } = await uploadThumbOnce());
+          }
+
           if (thumbRes.ok && !thumbData?.error) {
             thumbnailApplied = true;
           } else {

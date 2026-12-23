@@ -404,18 +404,78 @@ export default function PostFormModal({
     }
   };
 
+  const compressThumbnailIfNeeded = async (
+    file,
+    { maxBytes = 1.8 * 1024 * 1024, maxEdge = 1920 } = {},
+  ) => {
+    const dims = await readImageDimensions(file);
+    if (file.size <= maxBytes) {
+      return { file, dims, compressed: false, originalSize: file.size };
+    }
+
+    const objectUrl = URL.createObjectURL(file);
+    try {
+      const img = await new Promise((resolve, reject) => {
+        const el = new Image();
+        el.onload = () => resolve(el);
+        el.onerror = () => reject(new Error('ไม่สามารถอ่านรูปภาพปกเพื่อย่อขนาดได้'));
+        el.src = objectUrl;
+      });
+
+      const srcW = img.naturalWidth || dims.width || 1280;
+      const srcH = img.naturalHeight || dims.height || 720;
+      const scale = Math.min(1, maxEdge / Math.max(srcW, srcH));
+      const targetW = Math.max(1, Math.round(srcW * scale));
+      const targetH = Math.max(1, Math.round(srcH * scale));
+
+      const canvas = document.createElement('canvas');
+      canvas.width = targetW;
+      canvas.height = targetH;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(img, 0, 0, targetW, targetH);
+
+      const qualities = [0.9, 0.82, 0.72, 0.6, 0.5];
+      let bestBlob = null;
+      for (const q of qualities) {
+        const blob = await new Promise((resolve) =>
+          canvas.toBlob((b) => resolve(b), 'image/jpeg', q),
+        );
+        if (!blob) continue;
+        bestBlob = blob;
+        if (blob.size <= maxBytes) break;
+      }
+
+      if (!bestBlob) {
+        return { file, dims, compressed: false, originalSize: file.size };
+      }
+
+      const baseName = String(file.name || 'cover').replace(/\.[^.]+$/, '');
+      const compressedFile = new File([bestBlob], `${baseName}.jpg`, {
+        type: 'image/jpeg',
+      });
+      return {
+        file: compressedFile,
+        dims: { width: targetW, height: targetH },
+        compressed: true,
+        originalSize: file.size,
+      };
+    } finally {
+      URL.revokeObjectURL(objectUrl);
+    }
+  };
+
   const handleThumbnailUpload = async (e) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
+    const rawFile = e.target.files?.[0];
+    if (!rawFile) return;
     setUploadingThumb(true);
     setUploadProgress({
-      label: `กำลังอัปโหลดปกคลิป: ${file.name}`,
+      label: `กำลังเตรียมรูปปกคลิป: ${rawFile.name}`,
       percent: 0,
       loaded: 0,
-      total: file.size || 0,
+      total: rawFile.size || 0,
     });
     try {
-      const dims = await readImageDimensions(file);
+      const { file, dims, compressed, originalSize } = await compressThumbnailIfNeeded(rawFile);
       const uploaded = await api.uploadMedia(file, {
         ...dims,
         onProgress: (p) =>
@@ -426,7 +486,12 @@ export default function PostFormModal({
       });
       const thumbItem = { ...uploaded, kind: 'thumbnail' };
       applyUploadedThumbnail(thumbItem);
-      if (uploaded.size > 2 * 1024 * 1024) {
+      if (compressed) {
+        notify?.(
+          'success',
+          `ย่อขนาดรูปปกอัตโนมัติ ${formatFileSize(originalSize)} → ${formatFileSize(uploaded.size)} เพื่อให้รองรับทั้ง Facebook และ YouTube`,
+        );
+      } else if (uploaded.size > 2 * 1024 * 1024) {
         notify?.(
           'success',
           `อัปโหลดปกคลิปแล้ว (${formatFileSize(uploaded.size)}) — หมายเหตุ: YouTube จำกัดขนาดรูปปกไม่เกิน 2 MB`,
