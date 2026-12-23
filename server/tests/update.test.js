@@ -13,6 +13,10 @@ import {
   normalizeGitHubRepo,
   parseSha256Sums,
 } from '../services/updateService.js';
+import {
+  DEFAULT_RELEASE_SUMMARY,
+  formatReleaseNotes,
+} from '../../client/src/utils/releaseNotes.js';
 
 function startServer(app) {
   return new Promise((resolve) => {
@@ -95,6 +99,50 @@ describe('Online Auto-Update & GitHub Releases', () => {
       sampleHash,
     );
     assert.equal(parseSha256Sums('invalid', 'DescriptionStudio.exe'), '');
+  });
+
+  it('formats release notes cleanly for Thai UI and strips changelog URLs and markers', () => {
+    // 1. Raw GitHub auto-generated Full Changelog only -> friendly Thai fallback
+    const changelogOnly = formatReleaseNotes(
+      '**Full Changelog**: https://github.com/ORINAL56/DescriptionStudio/compare/v1.0.0...v1.0.1',
+    );
+    assert.deepEqual(changelogOnly, {
+      items: [DEFAULT_RELEASE_SUMMARY],
+      hasCustomNotes: false,
+    });
+    assert.equal(changelogOnly.items.join(' ').includes('http'), false);
+    assert.equal(changelogOnly.items.join(' ').includes('Full Changelog'), false);
+
+    // 2. Mixed [FORCE], markdown headers/bullets, inline URLs, bold/code, and Full Changelog
+    const mixed = formatReleaseNotes([
+      '[FORCE] ## What\'s Changed',
+      '- **รองรับปกคลิป** YouTube Shorts อัตโนมัติ (https://github.com/ORINAL56/DescriptionStudio/pull/12)',
+      '* ย่อขนาดรูปภาพ `> 1.8 MB` อัตโนมัติ [ดูเพิ่ม](https://example.com/details)',
+      '- https://github.com/ORINAL56/DescriptionStudio/compare/v1.0.1...v1.0.2',
+      '**Full Changelog**: https://github.com/ORINAL56/DescriptionStudio/compare/v1.0.1...v1.0.2',
+      '',
+      '---',
+      '- ย่อขนาดรูปภาพ > 1.8 MB อัตโนมัติ ดูเพิ่ม',
+    ].join('\r\n'));
+    assert.equal(mixed.hasCustomNotes, true);
+    assert.deepEqual(mixed.items, [
+      'รองรับปกคลิป YouTube Shorts อัตโนมัติ',
+      'ย่อขนาดรูปภาพ > 1.8 MB อัตโนมัติ ดูเพิ่ม',
+    ]);
+
+    // 3. Empty / null / undefined input -> friendly Thai fallback
+    assert.deepEqual(formatReleaseNotes(''), {
+      items: [DEFAULT_RELEASE_SUMMARY],
+      hasCustomNotes: false,
+    });
+    assert.deepEqual(formatReleaseNotes(null), {
+      items: [DEFAULT_RELEASE_SUMMARY],
+      hasCustomNotes: false,
+    });
+    assert.deepEqual(formatReleaseNotes(undefined), {
+      items: [DEFAULT_RELEASE_SUMMARY],
+      hasCustomNotes: false,
+    });
   });
 
   it('exposes version on /api/health, masks GitHub token in /api/settings, and keeps backups clean', async () => {

@@ -51,7 +51,7 @@ npm run build:exe
 ```
 
 ปล่อยเวอร์ชันใหม่ขึ้น GitHub Releases อัตโนมัติด้วย GitHub Actions ([`.github/workflows/release.yml`](.github/workflows/release.yml)):
-1. แก้เลขเวอร์ชันใน `package.json` (เช่น `1.0.0 → 1.1.0`) แล้ว Commit
+1. แก้เลขเวอร์ชันใน `package.json` (เช่น `1.0.0 → 1.1.0`) และเขียนสรุปการเปลี่ยนแปลงสั้นๆ เป็นภาษาไทยใน `RELEASE_NOTES.md` แล้ว Commit
 2. ติด Tag และ Push:
    ```bash
    git tag v1.1.0

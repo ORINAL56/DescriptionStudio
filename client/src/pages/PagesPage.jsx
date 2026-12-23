@@ -620,7 +620,7 @@ export default function PagesPage({ pages, initialPageId, onClearInitialPage, on
               type="text"
               value={form.default_hashtags_text}
               onChange={(e) => setForm({ ...form, default_hashtags_text: e.target.value })}
-              placeholder="#TouchPrinting #โรงพิมพ์ครบวงจร"
+              placeholder="#MyBrand #สินค้าคุณภาพ"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
             />
           </div>

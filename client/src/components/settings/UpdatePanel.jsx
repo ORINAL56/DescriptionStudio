@@ -17,6 +17,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../../api/client';
+import { formatReleaseNotes } from '../../utils/releaseNotes';
 
 function formatBytes(bytes) {
   const num = Number(bytes || 0);
@@ -312,6 +313,7 @@ export default function UpdatePanel({
   const canAutoInstall = Boolean(info?.can_auto_install);
   const lastCheck = liveState?.last_check || info?.last_check || null;
   const hasUpdate = Boolean(lastCheck?.has_update);
+  const releaseSummary = formatReleaseNotes(lastCheck?.release_notes);
 
   return (
     <div className="space-y-5 max-w-3xl">
@@ -457,16 +459,31 @@ export default function UpdatePanel({
                 )}
               </div>
 
-              {lastCheck.release_notes && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
-                    รายละเอียดการเปลี่ยนแปลง (Release Notes)
-                  </div>
-                  <div className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed max-h-48 overflow-y-auto">
-                    {lastCheck.release_notes}
-                  </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                  มีอะไรใหม่ในเวอร์ชันนี้
                 </div>
-              )}
+                <ul className="space-y-1.5 text-xs text-slate-700 leading-relaxed max-h-48 overflow-y-auto">
+                  {releaseSummary.items.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                {lastCheck.html_url && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-200/80">
+                    <a
+                      href={lastCheck.html_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      อ่านรายละเอียดอัปเดตฉบับเต็ม <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                )}
+              </div>
 
               {/* Download Progress Bar */}
               {(isDownloading || liveState?.status === 'ready_to_apply') && (
@@ -599,7 +616,7 @@ export default function UpdatePanel({
               type="text"
               value={repoInput}
               onChange={(e) => setRepoInput(e.target.value)}
-              placeholder="เช่น touchprinting/DescriptionStudio"
+              placeholder="เช่น owner/DescriptionStudio"
               className="w-full rounded-xl border border-slate-300 px-3.5 py-2 text-sm"
             />
           </div>
@@ -710,8 +727,9 @@ export default function UpdatePanel({
         {showGuide && (
           <div className="px-5 pb-4 pt-1 border-t border-slate-100 space-y-2 text-xs text-slate-600 leading-relaxed">
             <p>
-              <strong>1. เปลี่ยนเลขเวอร์ชัน</strong> ใน <code className="font-mono">package.json</code> (เช่น{' '}
-              <code className="font-mono">1.0.0 → 1.1.0</code>) และ Commit โค้ดขึ้น GitHub
+              <strong>1. เปลี่ยนเลขเวอร์ชันและเขียนสรุปอัปเดต</strong> ใน <code className="font-mono">package.json</code> (เช่น{' '}
+              <code className="font-mono">1.0.0 → 1.1.0</code>) และเขียนข้อสรุปภาษาไทยสั้นๆ ใน{' '}
+              <code className="font-mono">RELEASE_NOTES.md</code> จากนั้น Commit โค้ดขึ้น GitHub
             </p>
             <p>
               <strong>2. ติด Tag และ Push</strong> เช่น{' '}

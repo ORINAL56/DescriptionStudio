@@ -12,6 +12,7 @@ import {
   XCircle,
 } from 'lucide-react';
 import { api } from '../api/client';
+import { formatReleaseNotes } from '../utils/releaseNotes';
 
 function formatBytes(bytes) {
   const num = Number(bytes || 0);
@@ -65,6 +66,7 @@ export default function UpdateModal({ open, updateInfo, onUpdateInfoChange, onCl
   const latestVersion = lastCheck?.latest_version || '';
   const forceUpdate = Boolean(lastCheck?.force_update);
   const canAutoInstall = Boolean(updateInfo?.can_auto_install ?? lastCheck?.can_auto_install);
+  const releaseSummary = formatReleaseNotes(lastCheck?.release_notes);
   const isDownloading =
     liveState?.status === 'downloading' || liveState?.status === 'verifying';
   const isReady = liveState?.status === 'ready_to_apply';
@@ -246,16 +248,31 @@ export default function UpdateModal({ open, updateInfo, onUpdateInfoChange, onCl
                 </span>
               </div>
 
-              {lastCheck.release_notes && (
-                <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
-                  <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1.5">
-                    มีอะไรใหม่ในเวอร์ชันนี้
-                  </div>
-                  <div className="text-xs text-slate-700 whitespace-pre-wrap leading-relaxed max-h-44 overflow-y-auto">
-                    {lastCheck.release_notes}
-                  </div>
+              <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5">
+                <div className="text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-2">
+                  มีอะไรใหม่ในเวอร์ชันนี้
                 </div>
-              )}
+                <ul className="space-y-1.5 text-xs text-slate-700 leading-relaxed max-h-44 overflow-y-auto">
+                  {releaseSummary.items.map((item, idx) => (
+                    <li key={idx} className="flex items-start gap-2">
+                      <span className="mt-1.5 h-1.5 w-1.5 rounded-full bg-blue-500 shrink-0" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+                {lastCheck.html_url && (
+                  <div className="mt-3 pt-2.5 border-t border-slate-200/80">
+                    <a
+                      href={lastCheck.html_url}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-600 hover:underline"
+                    >
+                      อ่านรายละเอียดอัปเดตฉบับเต็ม <ExternalLink className="h-3.5 w-3.5" />
+                    </a>
+                  </div>
+                )}
+              </div>
 
               {(isDownloading || isReady) && (
                 <div className="space-y-2 rounded-xl border border-blue-200 bg-blue-50/50 p-3.5">
@@ -298,20 +315,7 @@ export default function UpdateModal({ open, updateInfo, onUpdateInfoChange, onCl
 
         {/* Footer */}
         {!restarting && (
-          <div className="flex flex-wrap items-center justify-between gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-100">
-            <div className="flex items-center gap-2">
-              {lastCheck.html_url && (
-                <a
-                  href={lastCheck.html_url}
-                  target="_blank"
-                  rel="noreferrer"
-                  className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-600 hover:text-blue-600"
-                >
-                  หน้า Release <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
-            </div>
-
+          <div className="flex flex-wrap items-center justify-end gap-2.5 px-6 py-4 bg-slate-50 border-t border-slate-100">
             <div className="flex items-center gap-2">
               {!forceUpdate && (
                 <button
