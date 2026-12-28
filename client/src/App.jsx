@@ -79,6 +79,53 @@ export default function App() {
       .finally(() => setLoadingInit(false));
   }, [refreshPages, refreshSettings, notify]);
 
+  // Report live tab presence so the desktop executable closes cleanly when the window is closed
+  useEffect(() => {
+    const clientId = `tab-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+    let sentUnload = false;
+
+    const sendHeartbeat = () => {
+      fetch('/api/lifecycle/heartbeat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ client_id: clientId }),
+      }).catch(() => {});
+    };
+
+    const sendUnload = () => {
+      if (sentUnload) return;
+      sentUnload = true;
+      const payload = JSON.stringify({ client_id: clientId });
+      try {
+        if (navigator.sendBeacon) {
+          const blob = new Blob([payload], { type: 'text/plain;charset=UTF-8' });
+          navigator.sendBeacon('/api/lifecycle/unload', blob);
+          return;
+        }
+      } catch {
+        // Fallback to keepalive fetch below
+      }
+      fetch('/api/lifecycle/unload', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        keepalive: true,
+      }).catch(() => {});
+    };
+
+    sendHeartbeat();
+    const timer = setInterval(sendHeartbeat, 4000);
+    window.addEventListener('pagehide', sendUnload);
+    window.addEventListener('beforeunload', sendUnload);
+
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('pagehide', sendUnload);
+      window.removeEventListener('beforeunload', sendUnload);
+      sendUnload();
+    };
+  }, []);
+
   // Load update info on startup and silently check GitHub Releases if configured
   useEffect(() => {
     let cancelled = false;

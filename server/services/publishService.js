@@ -77,10 +77,14 @@ export function resolveScheduleTarget(post, mode = 'auto', now = new Date()) {
     return { isScheduled: false, targetDate: null };
   }
 
+  const hasValidTime = /^\d{2}:\d{2}$/.test(String(post.planned_time || '').trim());
   const targetDate = buildLocalScheduleDate(post.planned_date, post.planned_time);
   if (safeMode === 'scheduled') {
     if (!targetDate) {
       throw new Error('กรุณากำหนดวันที่วางแผนโพสต์ก่อนเลือกแบบตั้งเวลา');
+    }
+    if (!hasValidTime) {
+      throw new Error('กรุณาระบุเวลาที่ต้องการโพสต์ (เช่น 10:00) ก่อนกดตั้งเวลาโพสต์');
     }
     if (targetDate.getTime() <= now.getTime()) {
       throw new Error('เวลาที่ตั้งไว้เป็นอดีตไปแล้ว กรุณาปรับวัน/เวลาเป็นอนาคตหรือเลือก "โพสต์ทันที"');
@@ -88,8 +92,19 @@ export function resolveScheduleTarget(post, mode = 'auto', now = new Date()) {
     return { isScheduled: true, targetDate };
   }
 
-  // auto mode: schedule if planned_date + time is > 60 seconds in the future
+  // auto mode: require explicit time when scheduling a future date, schedule if > 60 seconds in the future
+  if (
+    post.planned_date &&
+    /^\d{4}-\d{2}-\d{2}$/.test(String(post.planned_date).trim()) &&
+    String(post.planned_date).trim() > localDateKey(now) &&
+    !hasValidTime
+  ) {
+    throw new Error('กรุณาระบุเวลาที่ต้องการโพสต์ (เช่น 10:00) เมื่อตั้งเวลาโพสต์ล่วงหน้า');
+  }
   if (targetDate && targetDate.getTime() - now.getTime() > 60_000) {
+    if (!hasValidTime) {
+      throw new Error('กรุณาระบุเวลาที่ต้องการโพสต์ (เช่น 10:00) ก่อนกดตั้งเวลาโพสต์');
+    }
     return { isScheduled: true, targetDate };
   }
   return { isScheduled: false, targetDate: null };

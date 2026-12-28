@@ -1,13 +1,17 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
+  BarChart3,
   Calendar,
   ChevronLeft,
   ChevronRight,
+  Eye,
   FileSpreadsheet,
   Filter,
+  Info,
   Loader2,
   Package,
   RefreshCw,
+  X,
 } from 'lucide-react';
 import { api, downloadFile } from '../api/client';
 import { getMonthKey, getTodayKey } from '../utils/plannerDates';
@@ -57,6 +61,8 @@ export default function ReportsPage({ pages = [], notify }) {
 
   const [report, setReport] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [syncingMetrics, setSyncingMetrics] = useState(false);
+  const [syncNotice, setSyncNotice] = useState('');
   const [downloading, setDownloading] = useState(false);
   const [activeView, setActiveView] = useState('product'); // 'product' | 'daily' | 'all'
 
@@ -92,6 +98,36 @@ export default function ReportsPage({ pages = [], notify }) {
   useEffect(() => {
     loadReport();
   }, [loadReport]);
+
+  const handleSyncMetrics = async () => {
+    setSyncingMetrics(true);
+    setSyncNotice('');
+    try {
+      const res = await api.syncReportMetrics(queryParams);
+      if (res?.report) setReport(res.report);
+      const sync = res?.sync || {};
+      if (sync.missing_read_insights) {
+        setSyncNotice(
+          'อัปเดตยอดวิววิดีโอ Facebook และ YouTube เรียบร้อยแล้ว — หากต้องการดึงยอด Reach ของโพสต์รูปภาพ Facebook เพิ่มเติม ให้เพิ่มสิทธิ์ read_insights ใน Token ของเพจ',
+        );
+      }
+      if (sync.synced_posts > 0) {
+        notify(
+          'success',
+          `อัปเดตยอด Reach / Views สำเร็จ ${sync.synced_posts} โพสต์ (FB: ${sync.fb_synced} · YT: ${sync.yt_synced})`,
+        );
+      } else {
+        notify('success', 'ไม่พบโพสต์ที่เผยแพร่แล้วในช่วงวันที่นี้สำหรับดึงยอด Reach / Views');
+      }
+    } catch (err) {
+      notify('error', err.message || 'ดึงยอด Reach / Views ไม่สำเร็จ');
+    } finally {
+      setSyncingMetrics(false);
+    }
+  };
+
+  const formatMetric = (val) =>
+    typeof val === 'number' && Number.isFinite(val) ? val.toLocaleString() : '-';
 
   const handleDownloadExcel = async () => {
     setDownloading(true);
@@ -134,20 +170,53 @@ export default function ReportsPage({ pages = [], notify }) {
           </p>
         </div>
 
-        <button
-          type="button"
-          disabled={downloading || loading}
-          onClick={handleDownloadExcel}
-          className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors cursor-pointer shrink-0"
-        >
-          {downloading ? (
-            <Loader2 className="h-4.5 w-4.5 animate-spin" />
-          ) : (
-            <FileSpreadsheet className="h-4.5 w-4.5" />
-          )}
-          {downloading ? 'กำลังสร้างไฟล์ Excel...' : 'ดาวน์โหลด Excel (.xlsx)'}
-        </button>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <button
+            type="button"
+            disabled={syncingMetrics || loading}
+            onClick={handleSyncMetrics}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-700 disabled:opacity-60 text-white px-4 py-2.5 text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            {syncingMetrics ? (
+              <Loader2 className="h-4 w-4 animate-spin" />
+            ) : (
+              <BarChart3 className="h-4 w-4" />
+            )}
+            {syncingMetrics ? 'กำลังดึงยอด...' : 'ดึงยอด Reach / Views ล่าสุด'}
+          </button>
+
+          <button
+            type="button"
+            disabled={downloading || loading}
+            onClick={handleDownloadExcel}
+            className="inline-flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white px-5 py-2.5 text-sm font-semibold shadow-xs transition-colors cursor-pointer"
+          >
+            {downloading ? (
+              <Loader2 className="h-4.5 w-4.5 animate-spin" />
+            ) : (
+              <FileSpreadsheet className="h-4.5 w-4.5" />
+            )}
+            {downloading ? 'กำลังสร้างไฟล์ Excel...' : 'ดาวน์โหลด Excel (.xlsx)'}
+          </button>
+        </div>
       </div>
+
+      {syncNotice && (
+        <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900 flex items-start justify-between gap-3">
+          <div className="flex items-start gap-2">
+            <Info className="h-4 w-4 text-amber-600 shrink-0 mt-0.5" />
+            <span className="leading-relaxed">{syncNotice}</span>
+          </div>
+          <button
+            type="button"
+            onClick={() => setSyncNotice('')}
+            aria-label="ปิดข้อความแจ้งเตือน"
+            className="text-amber-700 hover:text-amber-950 cursor-pointer shrink-0"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+      )}
 
       {/* Filter Bar */}
       <div className="bg-white rounded-2xl border border-slate-200 p-5 shadow-xs space-y-4">
@@ -384,6 +453,54 @@ export default function ReportsPage({ pages = [], notify }) {
         </div>
       </div>
 
+      {/* Reach & Views KPI Row */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+            <Eye className="h-3.5 w-3.5 text-blue-600" />
+            FB Reach รวม
+          </div>
+          <div className="text-2xl font-bold text-slate-900 mt-1 tabular-nums">
+            {formatMetric(summary.total_fb_reach)}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">ผู้เข้าถึงโพสต์ Facebook</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+            <Eye className="h-3.5 w-3.5 text-indigo-600" />
+            FB Views รวม
+          </div>
+          <div className="text-2xl font-bold text-blue-600 mt-1 tabular-nums">
+            {formatMetric(summary.total_fb_views)}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">ยอดการรับชม Facebook</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+            <BarChart3 className="h-3.5 w-3.5 text-rose-600" />
+            YouTube Views รวม
+          </div>
+          <div className="text-2xl font-bold text-rose-600 mt-1 tabular-nums">
+            {formatMetric(summary.total_yt_views)}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">ยอดการรับชม YouTube</div>
+        </div>
+        <div className="bg-white rounded-2xl border border-slate-200 p-4 shadow-xs">
+          <div className="text-xs font-semibold text-slate-500 flex items-center gap-1.5">
+            <BarChart3 className="h-3.5 w-3.5 text-emerald-600" />
+            ยอดวิวรวม (FB + YT)
+          </div>
+          <div className="text-2xl font-bold text-emerald-600 mt-1 tabular-nums">
+            {formatMetric(summary.total_views)}
+          </div>
+          <div className="text-[11px] text-slate-400 mt-0.5">
+            {summary.tracked_posts > 0
+              ? `มีข้อมูลสถิติ ${summary.tracked_posts} โพสต์`
+              : 'กด "ดึงยอด Reach / Views ล่าสุด" เพื่ออัปเดต'}
+          </div>
+        </div>
+      </div>
+
       {/* Per-page mini breakdown */}
       {report?.by_page?.length > 0 && (
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -403,6 +520,11 @@ export default function ReportsPage({ pages = [], notify }) {
                 <div className="text-[11px] text-slate-500 mt-1 truncate">
                   โพสต์บ่อยสุด: {p.top_product}
                 </div>
+                {(p.fb_reach !== null || p.fb_views !== null || p.yt_views !== null) && (
+                  <div className="text-[10.5px] text-slate-500 mt-1 tabular-nums">
+                    FB Reach: {formatMetric(p.fb_reach)} · FB Views: {formatMetric(p.fb_views)} · YT: {formatMetric(p.yt_views)}
+                  </div>
+                )}
               </div>
               <div className="text-right shrink-0">
                 <div className="text-lg font-bold text-slate-900">{p.total_count}</div>
@@ -467,6 +589,9 @@ export default function ReportsPage({ pages = [], notify }) {
                     <th className="py-3 px-4 font-semibold">เพจ</th>
                     <th className="py-3 px-4 font-semibold">สินค้า / บริการ</th>
                     <th className="py-3 px-4 font-semibold text-right">จำนวนโพสต์</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">FB Reach</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">FB Views</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">YT Views</th>
                     <th className="py-3 px-4 font-semibold">วันที่โพสต์ทั้งหมด</th>
                     <th className="py-3 px-4 font-semibold">หัวข้อ (Headers) ที่ใช้</th>
                   </tr>
@@ -495,6 +620,15 @@ export default function ReportsPage({ pages = [], notify }) {
                         <div className="text-[10px] text-slate-500">
                           {row.published_count} โพสต์แล้ว · {row.planned_count} รอโพสต์
                         </div>
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatMetric(row.fb_reach)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-blue-700 font-semibold whitespace-nowrap">
+                        {formatMetric(row.fb_views)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-rose-700 font-semibold whitespace-nowrap">
+                        {formatMetric(row.yt_views)}
                       </td>
                       <td className="py-3 px-4 text-slate-700 max-w-[200px]">
                         <div className="flex flex-wrap gap-1">
@@ -533,6 +667,9 @@ export default function ReportsPage({ pages = [], notify }) {
                   <tr className="bg-slate-50 text-slate-600 border-b border-slate-200">
                     <th className="py-3 px-4 font-semibold whitespace-nowrap">วันที่</th>
                     <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">จำนวนโพสต์</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">FB Reach</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">FB Views</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">YT Views</th>
                     <th className="py-3 px-4 font-semibold">เพจ</th>
                     <th className="py-3 px-4 font-semibold">สินค้าที่โพสต์</th>
                     <th className="py-3 px-4 font-semibold">หัวข้อ (Headers) ประจำวัน</th>
@@ -550,6 +687,15 @@ export default function ReportsPage({ pages = [], notify }) {
                         <div className="text-[10px] text-slate-500">
                           {day.published_count} โพสต์แล้ว
                         </div>
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatMetric(day.fb_reach)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-blue-700 font-semibold whitespace-nowrap">
+                        {formatMetric(day.fb_views)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-rose-700 font-semibold whitespace-nowrap">
+                        {formatMetric(day.yt_views)}
                       </td>
                       <td className="py-3 px-4 text-slate-700 whitespace-nowrap">
                         {day.pages.join(', ')}
@@ -586,6 +732,9 @@ export default function ReportsPage({ pages = [], notify }) {
                     <th className="py-3 px-4 font-semibold">เพจ</th>
                     <th className="py-3 px-4 font-semibold">สินค้า</th>
                     <th className="py-3 px-4 font-semibold">สถานะ</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">FB Reach</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">FB Views</th>
+                    <th className="py-3 px-4 font-semibold text-right whitespace-nowrap">YT Views</th>
                     <th className="py-3 px-4 font-semibold">หัวข้อ (Header)</th>
                     <th className="py-3 px-4 font-semibold">มุมนำเสนอ / AI</th>
                   </tr>
@@ -614,6 +763,15 @@ export default function ReportsPage({ pages = [], notify }) {
                         >
                           {post.status}
                         </span>
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-slate-700 whitespace-nowrap">
+                        {formatMetric(post.fb_reach)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-blue-700 font-semibold whitespace-nowrap">
+                        {formatMetric(post.fb_views)}
+                      </td>
+                      <td className="py-3 px-4 text-right tabular-nums text-rose-700 font-semibold whitespace-nowrap">
+                        {formatMetric(post.yt_views)}
                       </td>
                       <td className="py-3 px-4 text-slate-800 min-w-[240px]">
                         <div className="font-medium">{post.header}</div>

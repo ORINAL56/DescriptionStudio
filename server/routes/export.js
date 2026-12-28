@@ -6,12 +6,18 @@ import {
   restoreJsonBackup,
   syncAllDescriptions,
 } from '../services/exportService.js';
+import { syncReportAnalytics } from '../services/analyticsService.js';
 import {
   buildPostSummaryReport,
   buildPostSummaryXlsx,
 } from '../services/reportService.js';
 
-export function createExportRouter(db, exportDir, nowFn = () => new Date()) {
+export function createExportRouter(
+  db,
+  exportDir,
+  nowFn = () => new Date(),
+  publishOptions = {},
+) {
   const router = express.Router();
 
   router.get('/report', (req, res) => {
@@ -29,6 +35,39 @@ export function createExportRouter(db, exportDir, nowFn = () => new Date()) {
       res.json(report);
     } catch (err) {
       res.status(400).json({ error: err.message || 'ไม่สามารถสร้างรายงานสรุปได้' });
+    }
+  });
+
+  router.post('/report/sync-metrics', async (req, res) => {
+    try {
+      const body = req.body || {};
+      const now = nowFn();
+      const sync = await syncReportAnalytics(
+        db,
+        {
+          period: body.period,
+          date: body.date,
+          month: body.month,
+          start_date: body.start_date,
+          end_date: body.end_date,
+          page_id: body.page_id,
+          now,
+        },
+        publishOptions,
+      );
+      const report = buildPostSummaryReport(db, {
+        period: body.period,
+        date: body.date,
+        month: body.month,
+        start_date: body.start_date,
+        end_date: body.end_date,
+        page_id: body.page_id,
+        status_scope: body.status_scope,
+        now,
+      });
+      res.json({ sync, report });
+    } catch (err) {
+      res.status(500).json({ error: err.message || 'ไม่สามารถดึงยอด Reach / Views ได้' });
     }
   });
 

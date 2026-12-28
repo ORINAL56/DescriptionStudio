@@ -355,6 +355,40 @@ export function createPublishRouter(db, { mediaDir, publishOptions = {}, nowFn =
     }
 
     const mode = ['auto', 'immediate', 'scheduled'].includes(body.mode) ? body.mode : 'auto';
+    const alreadyPublished = requestedPlatforms
+      .map((pf) => {
+        const existing = post.publish_results?.[pf];
+        const isDone =
+          existing &&
+          (existing.status === 'published' || existing.status === 'scheduled') &&
+          Boolean(existing.post_id || existing.video_id);
+        if (!isDone) return null;
+        return {
+          platform: pf,
+          status: existing.status,
+          scheduled_for: existing.scheduled_for || null,
+          published_at: existing.published_at || null,
+          permalink: existing.permalink || '',
+        };
+      })
+      .filter(Boolean);
+
+    if (alreadyPublished.length > 0 && !body.force_republish) {
+      const names = alreadyPublished
+        .map(
+          (x) =>
+            `${x.platform === 'facebook' ? 'Facebook' : 'YouTube'} (${
+              x.status === 'scheduled' ? 'ตั้งเวลาไว้แล้ว' : 'โพสต์แล้ว'
+            })`,
+        )
+        .join(', ');
+      return res.status(409).json({
+        code: 'ALREADY_PUBLISHED',
+        error: `โพสต์นี้เคยส่งขึ้น ${names} แล้ว — กรุณายืนยันหากต้องการส่งซ้ำ`,
+        already_published: alreadyPublished,
+      });
+    }
+
     const now = nowFn();
     const mergedResults = { ...post.publish_results };
     const runResults = {};

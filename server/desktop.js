@@ -67,6 +67,9 @@ function openFloatingWindow(url, profileDir, { detach = false } = {}) {
       '--no-first-run',
       '--no-default-browser-check',
       '--disable-features=Translate',
+      '--disable-background-mode',
+      '--disable-extensions',
+      '--disable-sync',
     ];
     const child = spawn(browserExe, args, {
       detached: detach,
@@ -120,7 +123,36 @@ async function main() {
     return;
   }
 
-  const { app, db, updateManager } = createApp();
+  const activeClients = new Map();
+  let everConnected = false;
+  let allClosedAt = null;
+  let browserChild = null;
+  let shuttingDown = false;
+  const BUSY_UPDATE_STATES = new Set([
+    'downloading',
+    'verifying',
+    'backing_up',
+    'applying',
+    'restarting',
+  ]);
+
+  const desktopLifecycle = HEADLESS_CHECK
+    ? null
+    : {
+        onHeartbeat(clientId) {
+          activeClients.set(clientId, Date.now());
+          everConnected = true;
+          allClosedAt = null;
+        },
+        onUnload(clientId) {
+          activeClients.delete(clientId);
+          if (everConnected && activeClients.size === 0 && allClosedAt === null) {
+            allClosedAt = Date.now();
+          }
+        },
+      };
+
+  const { app, db, updateManager } = createApp({ desktopLifecycle });
   autoPublishDuePosts(db);
 
   const autoPublishTimer = setInterval(() => {
@@ -148,12 +180,28 @@ async function main() {
   const appUrl = `http://127.0.0.1:${actualPort}`;
 
   const profileDir = path.join(os.tmpdir(), `descriptionstudio-ui-${process.pid}`);
-  let shuttingDown = false;
+  let lifecycleTimer = null;
+
+  const isUpdateBusy = () => {
+    try {
+      return BUSY_UPDATE_STATES.has(updateManager.getState()?.status);
+    } catch {
+      return false;
+    }
+  };
 
   const shutdown = () => {
     if (shuttingDown) return;
     shuttingDown = true;
     clearInterval(autoPublishTimer);
+    if (lifecycleTimer) clearInterval(lifecycleTimer);
+    if (browserChild && browserChild.exitCode === null) {
+      try {
+        browserChild.kill();
+      } catch {
+        // ignore if already exiting
+      }
+    }
     server.close(() => {
       try {
         db.close();
@@ -177,12 +225,35 @@ async function main() {
     }, 2500).unref();
   };
 
+  if (!HEADLESS_CHECK) {
+    lifecycleTimer = setInterval(() => {
+      if (shuttingDown || isUpdateBusy()) return;
+      const nowMs = Date.now();
+      for (const [id, lastSeen] of activeClients.entries()) {
+        if (nowMs - lastSeen > 15_000) {
+          activeClients.delete(id);
+        }
+      }
+      if (everConnected && activeClients.size === 0) {
+        if (allClosedAt === null) {
+          allClosedAt = nowMs;
+        } else if (nowMs - allClosedAt >= 6_000) {
+          shutdown();
+        }
+      } else {
+        allClosedAt = null;
+      }
+    }, 2000);
+    lifecycleTimer.unref();
+  }
+
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
   updateManager.setBeforeRestartHandler(async () => {
     shuttingDown = true;
     clearInterval(autoPublishTimer);
+    if (lifecycleTimer) clearInterval(lifecycleTimer);
     await new Promise((resolve) => {
       server.close(() => resolve());
       setTimeout(resolve, 1500).unref();
@@ -219,9 +290,14 @@ async function main() {
   }
 
   const { child, usedAppMode } = openFloatingWindow(appUrl, profileDir);
+  browserChild = child;
   if (usedAppMode && child) {
     child.on('exit', () => {
-      shutdown();
+      setTimeout(() => {
+        if (!shuttingDown && activeClients.size === 0 && !isUpdateBusy()) {
+          shutdown();
+        }
+      }, 1500).unref();
     });
     child.on('error', () => {
       // If spawning Chromium failed unexpectedly, keep server alive and open default browser

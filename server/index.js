@@ -53,6 +53,23 @@ export function createApp(options = {}) {
 
   const app = express();
   app.use(cors());
+  // Mount beacon unload route before express.json() so text/plain or JSON sendBeacon payloads always parse cleanly
+  app.post('/api/lifecycle/unload', express.text({ type: '*/*', limit: '16kb' }), (req, res) => {
+    let clientId = '';
+    if (typeof req.body === 'string') {
+      try {
+        clientId = String(JSON.parse(req.body)?.client_id || '').trim();
+      } catch {
+        clientId = req.body.trim();
+      }
+    } else if (req.body && typeof req.body === 'object') {
+      clientId = String(req.body.client_id || '').trim();
+    }
+    if (clientId) {
+      options.desktopLifecycle?.onUnload?.(clientId);
+    }
+    res.status(204).end();
+  });
   // Mount binary media upload router BEFORE express.json() so large video bodies are untouched
   app.use('/api/media', createMediaRouter(mediaDir));
   app.use(express.json({ limit: '10mb' }));
@@ -69,6 +86,14 @@ export function createApp(options = {}) {
     });
   });
 
+  app.post('/api/lifecycle/heartbeat', (req, res) => {
+    const clientId = String(req.body?.client_id || '').trim();
+    if (clientId) {
+      options.desktopLifecycle?.onHeartbeat?.(clientId);
+    }
+    res.json({ ok: true, desktop: Boolean(options.desktopLifecycle) });
+  });
+
   app.use('/api/pages', createPagesRouter(db, exportDir));
   app.use('/api/ctas', createCtasRouter(db));
   app.use('/api/products', createProductsRouter(db));
@@ -77,7 +102,7 @@ export function createApp(options = {}) {
   app.use('/api/history', createHistoryRouter(db));
   app.use('/api/planner', createPlannerRouter(db, exportDir, nowFn));
   app.use('/api/publish', createPublishRouter(db, { mediaDir, publishOptions: options.publishOptions, nowFn }));
-  app.use('/api/export', createExportRouter(db, exportDir, nowFn));
+  app.use('/api/export', createExportRouter(db, exportDir, nowFn, options.publishOptions));
   app.use('/api/settings', createSettingsRouter(db));
   app.use('/api/update', createUpdateRouter(db, updateManager, { dataDir }));
 

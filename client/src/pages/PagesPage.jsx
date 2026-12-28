@@ -851,7 +851,7 @@ export default function PagesPage({ pages, initialPageId, onClearInitialPage, on
                         <div className="font-bold text-blue-950">วิธีที่ 1 (ง่ายที่สุด — ใช้เครื่องมือในโปรแกรมด้านบน)</div>
                         <ol className="list-decimal list-inside space-y-0.5 mt-0.5">
                           <li>เปิด Meta for Developers → แอปของคุณ → <b>App Settings → Basic</b> แล้วคัดลอก <b>App ID</b> และ <b>App Secret</b></li>
-                          <li>เปิด <b>Graph API Explorer</b> เลือกสิทธิ์ <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code> แล้วกด Generate เพื่อเอา <b>User Access Token</b></li>
+                          <li>เปิด <b>Graph API Explorer</b> เลือกสิทธิ์ <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>read_insights</code> แล้วกด Generate เพื่อเอา <b>User Access Token</b></li>
                           <li>นำทั้ง 3 ค่ามาวางในกล่อง <b>"แปลงเป็น Token ถาวร"</b> ด้านบน แล้วกดปุ่มแปลง — จะได้ Page Token แบบ <code>expires_at = 0</code> (ไม่มีวันหมดอายุ) ทันที</li>
                         </ol>
                       </div>
@@ -859,7 +859,7 @@ export default function PagesPage({ pages, initialPageId, onClearInitialPage, on
                         <div className="font-bold text-blue-950">วิธีที่ 2 (Meta Business Suite System User — ถาวรแม้เปลี่ยนรหัสผ่านเฟส)</div>
                         <ol className="list-decimal list-inside space-y-0.5 mt-0.5">
                           <li>เปิด <b>business.facebook.com/settings</b> → <b>Users → System Users</b> → สร้าง System User และมอบสิทธิ์จัดการเพจ</li>
-                          <li>กด <b>Generate New Token</b> เลือกแอปของคุณ เลือกหมดอายุเป็น <b>Never</b> และติ๊กสิทธิ์ <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code></li>
+                          <li>กด <b>Generate New Token</b> เลือกแอปของคุณ เลือกหมดอายุเป็น <b>Never</b> และติ๊กสิทธิ์ <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code>, <code>read_insights</code></li>
                           <li>ดึง Page Token ของเพจนั้นผ่าน Graph API แล้วนำมาวางในช่อง Page Access Token ด้านบน</li>
                         </ol>
                       </div>

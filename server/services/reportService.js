@@ -1,5 +1,24 @@
+import { safeJsonParse } from '../db/database.js';
 import { buildXlsxBuffer, colNumberToLetters } from './excelBuilder.js';
 import { autoPublishDuePosts, extractDateKey, localDateKey } from './plannerService.js';
+
+function toOptionalInt(val) {
+  if (val === null || val === undefined || val === '') return null;
+  const num = Number(val);
+  return Number.isFinite(num) ? Math.max(0, Math.round(num)) : null;
+}
+
+function sumNullableMetrics(values) {
+  let hasAny = false;
+  let total = 0;
+  for (const v of values) {
+    if (typeof v === 'number' && Number.isFinite(v)) {
+      hasAny = true;
+      total += v;
+    }
+  }
+  return hasAny ? total : null;
+}
 
 const THAI_MONTHS = [
   'มกราคม',
@@ -201,6 +220,8 @@ export function buildPostSummaryReport(db, params = {}) {
            pp.planned_date,
            pp.planned_time,
            pp.published_at,
+           pp.media_type,
+           pp.publish_results_json,
            pp.notes,
            pp.created_at,
            (SELECT h.ai_provider FROM content_history h WHERE h.description_id = pp.description_id ORDER BY h.id DESC LIMIT 1) AS ai_provider,
@@ -232,6 +253,8 @@ export function buildPostSummaryReport(db, params = {}) {
            d.planned_date,
            d.planned_time,
            d.published_at,
+           'text' AS media_type,
+           '{}' AS publish_results_json,
            '' AS notes,
            d.created_at,
            (SELECT h.ai_provider FROM content_history h WHERE h.description_id = d.id ORDER BY h.id DESC LIMIT 1) AS ai_provider,
@@ -252,6 +275,15 @@ export function buildPostSummaryReport(db, params = {}) {
           : extractDateKey(row.planned_date) || extractDateKey(row.created_at);
 
       const statusBucket = classifyStatusBucket(row.status);
+      const pubResults = safeJsonParse(row.publish_results_json, {});
+      const fbMetrics = pubResults?.facebook?.metrics || null;
+      const ytMetrics = pubResults?.youtube?.metrics || null;
+      const fbReach = toOptionalInt(fbMetrics?.reach);
+      const fbViews = toOptionalInt(fbMetrics?.views);
+      const ytViews = toOptionalInt(ytMetrics?.views);
+      const totalViews = sumNullableMetrics([fbViews, ytViews]);
+      const timestamps = [fbMetrics?.fetched_at, ytMetrics?.fetched_at].filter(Boolean).sort();
+      const metricsUpdatedAt = timestamps.length > 0 ? timestamps[timestamps.length - 1] : '';
       return {
         record_key: row.planner_id ? `planner-${row.planner_id}` : `desc-${row.description_id}`,
         source: row.planner_id ? 'planner' : 'library',
@@ -276,6 +308,12 @@ export function buildPostSummaryReport(db, params = {}) {
         planned_date: extractDateKey(row.planned_date) || '',
         planned_time: row.planned_time || '',
         published_at: extractDateKey(row.published_at) || '',
+        media_type: row.media_type || 'text',
+        fb_reach: fbReach,
+        fb_views: fbViews,
+        yt_views: ytViews,
+        total_views: totalViews,
+        metrics_updated_at: metricsUpdatedAt,
         notes: row.notes || '',
         ai_label: formatAiLabel(row.ai_provider, row.ai_model),
         created_at: row.created_at || '',
@@ -311,6 +349,9 @@ export function buildPostSummaryReport(db, params = {}) {
         published_count: 0,
         planned_count: 0,
         draft_count: 0,
+        fb_reach_values: [],
+        fb_views_values: [],
+        yt_views_values: [],
         dates: [],
         headers: [],
         items: [],
@@ -322,6 +363,9 @@ export function buildPostSummaryReport(db, params = {}) {
     if (rec.status_bucket === 'published') entry.published_count += 1;
     else if (rec.status_bucket === 'draft') entry.draft_count += 1;
     else entry.planned_count += 1;
+    if (rec.fb_reach !== null) entry.fb_reach_values.push(rec.fb_reach);
+    if (rec.fb_views !== null) entry.fb_views_values.push(rec.fb_views);
+    if (rec.yt_views !== null) entry.yt_views_values.push(rec.yt_views);
 
     entry.dates.push(rec.effective_date);
     entry.headers.push({
@@ -337,6 +381,9 @@ export function buildPostSummaryReport(db, params = {}) {
   const byProduct = [...productMap.values()]
     .map((entry) => {
       const uniqueDates = [...new Set(entry.dates)].sort();
+      const fbReach = sumNullableMetrics(entry.fb_reach_values);
+      const fbViews = sumNullableMetrics(entry.fb_views_values);
+      const ytViews = sumNullableMetrics(entry.yt_views_values);
       return {
         page_id: entry.page_id,
         page_name: entry.page_name,
@@ -348,6 +395,10 @@ export function buildPostSummaryReport(db, params = {}) {
         published_count: entry.published_count,
         planned_count: entry.planned_count,
         draft_count: entry.draft_count,
+        fb_reach: fbReach,
+        fb_views: fbViews,
+        yt_views: ytViews,
+        total_views: sumNullableMetrics([fbViews, ytViews]),
         dates: uniqueDates,
         dates_display: uniqueDates.map(formatShortDate).join(', '),
         headers: entry.headers,
@@ -370,6 +421,9 @@ export function buildPostSummaryReport(db, params = {}) {
         published_count: 0,
         planned_count: 0,
         draft_count: 0,
+        fb_reach_values: [],
+        fb_views_values: [],
+        yt_views_values: [],
         productCounts: new Map(),
       });
     }
@@ -378,6 +432,9 @@ export function buildPostSummaryReport(db, params = {}) {
     if (rec.status_bucket === 'published') p.published_count += 1;
     else if (rec.status_bucket === 'draft') p.draft_count += 1;
     else p.planned_count += 1;
+    if (rec.fb_reach !== null) p.fb_reach_values.push(rec.fb_reach);
+    if (rec.fb_views !== null) p.fb_views_values.push(rec.fb_views);
+    if (rec.yt_views !== null) p.yt_views_values.push(rec.yt_views);
     p.productCounts.set(rec.product_name, (p.productCounts.get(rec.product_name) || 0) + 1);
   }
 
@@ -385,6 +442,9 @@ export function buildPostSummaryReport(db, params = {}) {
     .map((p) => {
       const sortedProds = [...p.productCounts.entries()].sort((a, b) => b[1] - a[1]);
       const topProd = sortedProds[0] ? `${sortedProds[0][0]} (${sortedProds[0][1]} ครั้ง)` : '-';
+      const fbReach = sumNullableMetrics(p.fb_reach_values);
+      const fbViews = sumNullableMetrics(p.fb_views_values);
+      const ytViews = sumNullableMetrics(p.yt_views_values);
       return {
         page_id: p.page_id,
         page_name: p.page_name,
@@ -393,6 +453,10 @@ export function buildPostSummaryReport(db, params = {}) {
         published_count: p.published_count,
         planned_count: p.planned_count,
         draft_count: p.draft_count,
+        fb_reach: fbReach,
+        fb_views: fbViews,
+        yt_views: ytViews,
+        total_views: sumNullableMetrics([fbViews, ytViews]),
         unique_products: p.productCounts.size,
         top_product: topProd,
       };
@@ -410,6 +474,9 @@ export function buildPostSummaryReport(db, params = {}) {
         published_count: 0,
         planned_count: 0,
         draft_count: 0,
+        fb_reach_values: [],
+        fb_views_values: [],
+        yt_views_values: [],
         pages: new Set(),
         productCounts: new Map(),
         entries: [],
@@ -420,6 +487,9 @@ export function buildPostSummaryReport(db, params = {}) {
     if (rec.status_bucket === 'published') d.published_count += 1;
     else if (rec.status_bucket === 'draft') d.draft_count += 1;
     else d.planned_count += 1;
+    if (rec.fb_reach !== null) d.fb_reach_values.push(rec.fb_reach);
+    if (rec.fb_views !== null) d.fb_views_values.push(rec.fb_views);
+    if (rec.yt_views !== null) d.yt_views_values.push(rec.yt_views);
     d.pages.add(rec.page_name);
     d.productCounts.set(rec.product_name, (d.productCounts.get(rec.product_name) || 0) + 1);
     d.entries.push({
@@ -434,21 +504,40 @@ export function buildPostSummaryReport(db, params = {}) {
 
   const byDate = [...dayMap.values()]
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((d) => ({
-      date: d.date,
-      date_thai: d.date_thai,
-      total_count: d.total_count,
-      published_count: d.published_count,
-      planned_count: d.planned_count,
-      draft_count: d.draft_count,
-      pages: [...d.pages],
-      products_summary: [...d.productCounts.entries()]
-        .map(([name, cnt]) => (cnt > 1 ? `${name} (${cnt})` : name))
-        .join(', '),
-      entries: d.entries,
-    }));
+    .map((d) => {
+      const fbReach = sumNullableMetrics(d.fb_reach_values);
+      const fbViews = sumNullableMetrics(d.fb_views_values);
+      const ytViews = sumNullableMetrics(d.yt_views_values);
+      return {
+        date: d.date,
+        date_thai: d.date_thai,
+        total_count: d.total_count,
+        published_count: d.published_count,
+        planned_count: d.planned_count,
+        draft_count: d.draft_count,
+        fb_reach: fbReach,
+        fb_views: fbViews,
+        yt_views: ytViews,
+        total_views: sumNullableMetrics([fbViews, ytViews]),
+        pages: [...d.pages],
+        products_summary: [...d.productCounts.entries()]
+          .map(([name, cnt]) => (cnt > 1 ? `${name} (${cnt})` : name))
+          .join(', '),
+        entries: d.entries,
+      };
+    });
 
   const uniqueProductIds = new Set(normalizedRecords.map((r) => r.product_id));
+  const totalFbReach = sumNullableMetrics(normalizedRecords.map((r) => r.fb_reach));
+  const totalFbViews = sumNullableMetrics(normalizedRecords.map((r) => r.fb_views));
+  const totalYtViews = sumNullableMetrics(normalizedRecords.map((r) => r.yt_views));
+  const allSyncTimestamps = normalizedRecords
+    .map((r) => r.metrics_updated_at)
+    .filter(Boolean)
+    .sort();
+  const trackedPosts = normalizedRecords.filter(
+    (r) => r.fb_reach !== null || r.fb_views !== null || r.yt_views !== null,
+  ).length;
 
   return {
     meta: {
@@ -471,6 +560,13 @@ export function buildPostSummaryReport(db, params = {}) {
       planned_posts: normalizedRecords.filter((r) => r.status_bucket === 'planned').length,
       draft_posts: normalizedRecords.filter((r) => r.status_bucket === 'draft').length,
       active_days: byDate.length,
+      total_fb_reach: totalFbReach,
+      total_fb_views: totalFbViews,
+      total_yt_views: totalYtViews,
+      total_views: sumNullableMetrics([totalFbViews, totalYtViews]),
+      tracked_posts: trackedPosts,
+      last_metrics_sync:
+        allSyncTimestamps.length > 0 ? allSyncTimestamps[allSyncTimestamps.length - 1] : '',
     },
     by_page: byPage,
     by_product: byProduct,
@@ -487,13 +583,17 @@ export function buildPostSummaryReport(db, params = {}) {
 export async function buildPostSummaryXlsx(report) {
   const { meta, summary, by_page, by_product, by_date, posts } = report;
 
-  // === Sheet 1: ภาพรวมสรุป ===
+  const metricCell = (val, numStyle, centerStyle) =>
+    typeof val === 'number' && Number.isFinite(val) ? { v: val, s: numStyle } : { v: '-', s: centerStyle };
+
+  // === Sheet 1: ภาพรวมสรุป (10 columns: A..J) ===
+  const blankRowCells = (style = 0) => Array.from({ length: 10 }, () => ({ v: '', s: style }));
   const overviewRows = [
-    { height: 30, cells: [{ v: 'DescriptionStudio — รายงานสรุปการโพสต์คอนเทนต์', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }, { v: '', s: 2 }] },
-    { height: 22, cells: [{ v: 'ช่วงเวลาที่สรุป', s: 3 }, { v: `${meta.range_label} (${meta.start_date} ถึง ${meta.end_date})`, s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: 'วันที่ออกรายงาน', s: 3 }, { v: meta.generated_at_thai, s: 0 }, { v: '', s: 0 }] },
-    { height: 22, cells: [{ v: 'เพจที่เลือก', s: 3 }, { v: meta.page_name, s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: 'ตัวกรองสถานะ', s: 3 }, { v: meta.status_scope_label, s: 0 }, { v: '', s: 0 }] },
+    { height: 30, cells: [{ v: 'DescriptionStudio — รายงานสรุปการโพสต์คอนเทนต์', s: 2 }, ...Array.from({ length: 9 }, () => ({ v: '', s: 2 }))] },
+    { height: 22, cells: [{ v: 'ช่วงเวลาที่สรุป', s: 3 }, { v: `${meta.range_label} (${meta.start_date} ถึง ${meta.end_date})`, s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: 'วันที่ออกรายงาน', s: 3 }, { v: meta.generated_at_thai, s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }] },
+    { height: 22, cells: [{ v: 'เพจที่เลือก', s: 3 }, { v: meta.page_name, s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: 'ตัวกรองสถานะ', s: 3 }, { v: meta.status_scope_label, s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }] },
     { height: 10, cells: [] },
-    { height: 24, cells: [{ v: 'สรุปตัวเลขภาพรวม (KPI)', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }] },
+    { height: 24, cells: [{ v: 'สรุปตัวเลขภาพรวม (KPI)', s: 9 }, ...Array.from({ length: 9 }, () => ({ v: '', s: 9 }))] },
     {
       height: 24,
       cells: [
@@ -503,7 +603,10 @@ export async function buildPostSummaryXlsx(report) {
         { v: 'รอโพสต์ (Planned/Scheduled)', s: 1 },
         { v: 'ฉบับร่าง (Draft)', s: 1 },
         { v: 'จำนวนวันที่มีโพสต์', s: 1 },
-        { v: 'ประเภทช่วงเวลา', s: 1 },
+        { v: 'FB Reach รวม', s: 1 },
+        { v: 'FB Views รวม', s: 1 },
+        { v: 'YT Views รวม', s: 1 },
+        { v: 'ยอดวิวรวม (FB+YT)', s: 1 },
       ],
     },
     {
@@ -515,11 +618,14 @@ export async function buildPostSummaryXlsx(report) {
         { v: summary.planned_posts, s: 8 },
         { v: summary.draft_posts, s: 8 },
         { v: summary.active_days, s: 8 },
-        { v: meta.period_label, s: 10 },
+        metricCell(summary.total_fb_reach, 8, 10),
+        metricCell(summary.total_fb_views, 8, 10),
+        metricCell(summary.total_yt_views, 8, 10),
+        metricCell(summary.total_views, 8, 10),
       ],
     },
     { height: 12, cells: [] },
-    { height: 24, cells: [{ v: 'สรุปแยกตามเพจ', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }, { v: '', s: 9 }] },
+    { height: 24, cells: [{ v: 'สรุปแยกตามเพจ', s: 9 }, ...Array.from({ length: 9 }, () => ({ v: '', s: 9 }))] },
     {
       height: 24,
       cells: [
@@ -529,6 +635,9 @@ export async function buildPostSummaryXlsx(report) {
         { v: 'รอโพสต์', s: 1 },
         { v: 'ฉบับร่าง', s: 1 },
         { v: 'สินค้า (ไม่ซ้ำ)', s: 1 },
+        { v: 'FB Reach', s: 1 },
+        { v: 'FB Views', s: 1 },
+        { v: 'YT Views', s: 1 },
         { v: 'สินค้าที่โพสต์บ่อยที่สุด', s: 1 },
       ],
     },
@@ -537,13 +646,14 @@ export async function buildPostSummaryXlsx(report) {
   if (by_page.length === 0) {
     overviewRows.push({
       height: 22,
-      cells: [{ v: 'ไม่พบข้อมูลโพสต์ในช่วงเวลาที่เลือก', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }, { v: '', s: 0 }],
+      cells: [{ v: 'ไม่พบข้อมูลโพสต์ในช่วงเวลาที่เลือก', s: 0 }, ...blankRowCells(0).slice(1)],
     });
   } else {
     by_page.forEach((p, idx) => {
       const zebra = idx % 2 === 1;
       const tStyle = zebra ? 4 : 0;
       const nStyle = zebra ? 6 : 5;
+      const cStyle = zebra ? 11 : 10;
       overviewRows.push({
         height: 22,
         cells: [
@@ -553,6 +663,9 @@ export async function buildPostSummaryXlsx(report) {
           { v: p.planned_count, s: nStyle },
           { v: p.draft_count, s: nStyle },
           { v: p.unique_products, s: nStyle },
+          metricCell(p.fb_reach, nStyle, cStyle),
+          metricCell(p.fb_views, nStyle, cStyle),
+          metricCell(p.yt_views, nStyle, cStyle),
           { v: p.top_product, s: tStyle },
         ],
       });
@@ -566,12 +679,15 @@ export async function buildPostSummaryXlsx(report) {
         { v: summary.planned_posts, s: 8 },
         { v: summary.draft_posts, s: 8 },
         { v: summary.unique_products, s: 8 },
+        metricCell(summary.total_fb_reach, 8, 7),
+        metricCell(summary.total_fb_views, 8, 7),
+        metricCell(summary.total_yt_views, 8, 7),
         { v: '-', s: 7 },
       ],
     });
   }
 
-  // === Sheet 2: สรุปตามสินค้า ===
+  // === Sheet 2: สรุปตามสินค้า (13 columns) ===
   const productHeaderRow = {
     height: 26,
     cells: [
@@ -583,6 +699,9 @@ export async function buildPostSummaryXlsx(report) {
       { v: 'โพสต์แล้ว', s: 1 },
       { v: 'รอโพสต์', s: 1 },
       { v: 'ฉบับร่าง', s: 1 },
+      { v: 'FB Reach', s: 1 },
+      { v: 'FB Views', s: 1 },
+      { v: 'YT Views', s: 1 },
       { v: 'วันที่โพสต์ทั้งหมด', s: 1 },
       { v: 'รายการหัวข้อ (Headers) ที่โพสต์', s: 1 },
     ],
@@ -610,6 +729,9 @@ export async function buildPostSummaryXlsx(report) {
         { v: item.published_count, s: nStyle },
         { v: item.planned_count, s: nStyle },
         { v: item.draft_count, s: nStyle },
+        metricCell(item.fb_reach, nStyle, cStyle),
+        metricCell(item.fb_views, nStyle, cStyle),
+        metricCell(item.yt_views, nStyle, cStyle),
         { v: item.dates_display, s: tStyle },
         { v: headersMultiline, s: tStyle },
       ],
@@ -628,13 +750,16 @@ export async function buildPostSummaryXlsx(report) {
         { v: summary.published_posts, s: 8 },
         { v: summary.planned_posts, s: 8 },
         { v: summary.draft_posts, s: 8 },
+        metricCell(summary.total_fb_reach, 8, 7),
+        metricCell(summary.total_fb_views, 8, 7),
+        metricCell(summary.total_yt_views, 8, 7),
         { v: `${summary.active_days} วัน`, s: 7 },
         { v: '', s: 7 },
       ],
     });
   }
 
-  // === Sheet 3: สรุปรายวัน ===
+  // === Sheet 3: สรุปรายวัน (11 columns) ===
   const dailyHeaderRow = {
     height: 26,
     cells: [
@@ -643,6 +768,9 @@ export async function buildPostSummaryXlsx(report) {
       { v: 'จำนวนโพสต์รวม', s: 1 },
       { v: 'โพสต์แล้ว', s: 1 },
       { v: 'รอโพสต์', s: 1 },
+      { v: 'FB Reach', s: 1 },
+      { v: 'FB Views', s: 1 },
+      { v: 'YT Views', s: 1 },
       { v: 'เพจที่โพสต์', s: 1 },
       { v: 'สินค้าที่โพสต์ในวันนั้น', s: 1 },
       { v: 'หัวข้อ (Headers) ประจำวัน', s: 1 },
@@ -668,6 +796,9 @@ export async function buildPostSummaryXlsx(report) {
         { v: day.total_count, s: nStyle },
         { v: day.published_count, s: nStyle },
         { v: day.planned_count, s: nStyle },
+        metricCell(day.fb_reach, nStyle, cStyle),
+        metricCell(day.fb_views, nStyle, cStyle),
+        metricCell(day.yt_views, nStyle, cStyle),
         { v: day.pages.join(', '), s: tStyle },
         { v: day.products_summary, s: tStyle },
         { v: entriesText, s: tStyle },
@@ -675,7 +806,7 @@ export async function buildPostSummaryXlsx(report) {
     });
   });
 
-  // === Sheet 4: รายละเอียดโพสต์ทั้งหมด ===
+  // === Sheet 4: รายละเอียดโพสต์ทั้งหมด (18 columns) ===
   const detailHeaderRow = {
     height: 26,
     cells: [
@@ -687,6 +818,9 @@ export async function buildPostSummaryXlsx(report) {
       { v: 'สินค้า / บริการ', s: 1 },
       { v: 'หมวดหมู่', s: 1 },
       { v: 'สถานะ', s: 1 },
+      { v: 'FB Reach', s: 1 },
+      { v: 'FB Views', s: 1 },
+      { v: 'YT Views', s: 1 },
       { v: 'หัวข้อ (Header)', s: 1 },
       { v: 'ชื่อโพสต์ในคลัง', s: 1 },
       { v: 'มุมการนำเสนอ (Angle)', s: 1 },
@@ -715,6 +849,9 @@ export async function buildPostSummaryXlsx(report) {
         { v: post.product_name, s: tStyle },
         { v: post.category || '-', s: tStyle },
         { v: post.status_label, s: cStyle },
+        metricCell(post.fb_reach, nStyle, cStyle),
+        metricCell(post.fb_views, nStyle, cStyle),
+        metricCell(post.yt_views, nStyle, cStyle),
         { v: post.header, s: tStyle },
         { v: post.title, s: tStyle },
         { v: post.angle || '-', s: tStyle },
@@ -735,11 +872,14 @@ export async function buildPostSummaryXlsx(report) {
         { width: 18 },
         { width: 22 },
         { width: 18 },
-        { width: 20 },
+        { width: 18 },
+        { width: 15 },
+        { width: 15 },
+        { width: 15 },
         { width: 32 },
       ],
       rows: overviewRows,
-      merges: ['A1:G1', 'B2:D2', 'F2:G2', 'B3:D3', 'F3:G3', 'A5:G5', 'A9:G9'],
+      merges: ['A1:J1', 'B2:D2', 'F2:J2', 'B3:D3', 'F3:J3', 'A5:J5', 'A9:J9'],
     },
     {
       name: 'สรุปตามสินค้า',
@@ -752,12 +892,15 @@ export async function buildPostSummaryXlsx(report) {
         { width: 14 },
         { width: 14 },
         { width: 14 },
+        { width: 14 },
+        { width: 14 },
+        { width: 14 },
         { width: 28 },
         { width: 58 },
       ],
       rows: productRows,
       freezeRow: 1,
-      autoFilterRange: `A1:${colNumberToLetters(10)}${Math.max(1, by_product.length + 1)}`,
+      autoFilterRange: `A1:${colNumberToLetters(13)}${Math.max(1, by_product.length + 1)}`,
     },
     {
       name: 'สรุปรายวัน',
@@ -767,13 +910,16 @@ export async function buildPostSummaryXlsx(report) {
         { width: 16 },
         { width: 14 },
         { width: 14 },
+        { width: 14 },
+        { width: 14 },
+        { width: 14 },
         { width: 24 },
         { width: 34 },
         { width: 60 },
       ],
       rows: dailyRows,
       freezeRow: 1,
-      autoFilterRange: `A1:${colNumberToLetters(8)}${Math.max(1, dailyRows.length)}`,
+      autoFilterRange: `A1:${colNumberToLetters(11)}${Math.max(1, dailyRows.length)}`,
     },
     {
       name: 'รายละเอียดโพสต์ทั้งหมด',
@@ -786,6 +932,9 @@ export async function buildPostSummaryXlsx(report) {
         { width: 22 },
         { width: 16 },
         { width: 22 },
+        { width: 14 },
+        { width: 14 },
+        { width: 14 },
         { width: 40 },
         { width: 32 },
         { width: 28 },
@@ -796,7 +945,7 @@ export async function buildPostSummaryXlsx(report) {
       ],
       rows: detailRows,
       freezeRow: 1,
-      autoFilterRange: `A1:${colNumberToLetters(15)}${Math.max(1, detailRows.length)}`,
+      autoFilterRange: `A1:${colNumberToLetters(18)}${Math.max(1, detailRows.length)}`,
     },
   ];
 

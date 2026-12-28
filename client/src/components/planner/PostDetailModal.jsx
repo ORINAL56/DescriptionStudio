@@ -40,9 +40,11 @@ export default function PostDetailModal({
   const [selectedPlatforms, setSelectedPlatforms] = useState(['facebook']);
   const [publishMode, setPublishMode] = useState('auto');
   const [publishing, setPublishing] = useState(false);
+  const [republishConfirm, setRepublishConfirm] = useState(null);
 
   useEffect(() => {
     setMoveDate(post?.planned_date || '');
+    setRepublishConfirm(null);
     if (post) {
       const init = Array.isArray(post.target_platforms) && post.target_platforms.length > 0
         ? post.target_platforms.filter((p) => (post.media_type === 'video' ? true : p !== 'youtube'))
@@ -92,16 +94,51 @@ export default function PostDetailModal({
     );
   };
 
-  const handlePublishClick = async () => {
+  const handlePublishClick = async (forceRepublish = false) => {
     if (selectedPlatforms.length === 0) {
       notify('error', 'กรุณาเลือกแพลตฟอร์มอย่างน้อย 1 ช่องทาง');
       return;
     }
+
+    const hasValidTime = /^\d{2}:\d{2}$/.test(String(post.planned_time || '').trim());
+    if (publishMode !== 'immediate' && (!post.planned_date || !hasValidTime)) {
+      notify(
+        'error',
+        'โพสต์นี้ยังไม่ได้ระบุวันที่หรือเวลาโพสต์ กรุณากด "แก้ไขโพสต์" เพื่อระบุเวลาก่อนตั้งเวลา หรือเลือก "โพสต์ทันทีเดี๋ยวนี้"',
+      );
+      return;
+    }
+
+    if (!forceRepublish) {
+      const dupList = selectedPlatforms
+        .map((pf) => {
+          const existing = pubResults[pf];
+          const isDone =
+            existing &&
+            (existing.status === 'published' || existing.status === 'scheduled') &&
+            Boolean(existing.post_id || existing.video_id);
+          if (!isDone) return null;
+          return {
+            platform: pf,
+            label: pf === 'facebook' ? 'Facebook' : 'YouTube',
+            statusLabel: existing.status === 'scheduled' ? 'ตั้งเวลาไว้แล้ว' : 'โพสต์แล้ว',
+            permalink: existing.permalink || '',
+          };
+        })
+        .filter(Boolean);
+      if (dupList.length > 0) {
+        setRepublishConfirm({ platforms: dupList });
+        return;
+      }
+    }
+
+    setRepublishConfirm(null);
     setPublishing(true);
     try {
       const res = await api.publishPlannerPost(post.id, {
         platforms: selectedPlatforms,
         mode: publishMode,
+        force_republish: Boolean(forceRepublish),
       });
       const summary = Object.entries(res.results || {})
         .map(([pf, r]) => {
@@ -284,7 +321,7 @@ export default function PostDetailModal({
                 <button
                   type="button"
                   disabled={publishing || selectedPlatforms.length === 0}
-                  onClick={handlePublishClick}
+                  onClick={() => handlePublishClick(false)}
                   className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 text-white text-xs font-semibold cursor-pointer"
                 >
                   {publishing ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
@@ -302,6 +339,13 @@ export default function PostDetailModal({
                   className="rounded border-slate-300 text-blue-600"
                 />
                 Facebook Page
+                {pubResults.facebook &&
+                  (pubResults.facebook.status === 'published' || pubResults.facebook.status === 'scheduled') &&
+                  Boolean(pubResults.facebook.post_id) && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
+                      {pubResults.facebook.status === 'scheduled' ? 'ตั้งเวลาแล้ว' : 'โพสต์แล้ว'}
+                    </span>
+                  )}
                 {ownerPage && !ownerPage.fb_connected && (
                   <span className="text-[10px] text-amber-700 font-normal">(ยังไม่เชื่อม)</span>
                 )}
@@ -321,6 +365,13 @@ export default function PostDetailModal({
                   className="rounded border-slate-300 text-rose-600"
                 />
                 YouTube
+                {pubResults.youtube &&
+                  (pubResults.youtube.status === 'published' || pubResults.youtube.status === 'scheduled') &&
+                  Boolean(pubResults.youtube.video_id) && (
+                    <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[10px] font-semibold">
+                      {pubResults.youtube.status === 'scheduled' ? 'ตั้งเวลาแล้ว' : 'โพสต์แล้ว'}
+                    </span>
+                  )}
                 {post.media_type !== 'video' ? (
                   <span className="text-[10px] font-normal">(เฉพาะวิดีโอ)</span>
                 ) : ownerPage && !ownerPage.yt_connected ? (
@@ -533,6 +584,65 @@ export default function PostDetailModal({
           </div>
         </div>
       </div>
+
+      {/* Duplicate Publish Confirmation Overlay */}
+      {republishConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-[1px]">
+          <div className="bg-white rounded-2xl border border-amber-300 shadow-2xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-slate-900">
+                  ยืนยันการส่งโพสต์ซ้ำขึ้นแพลตฟอร์ม?
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  โพสต์นี้เคยส่งไปยังช่องทางด้านล่างไปแล้ว หากกดส่งซ้ำจะสร้างโพสต์หรือคิวตั้งเวลาเพิ่มอีก 1 รายการบนเพจ/ช่อง
+                </p>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              {republishConfirm.platforms.map((item) => (
+                <div
+                  key={item.platform}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs"
+                >
+                  <span className="font-semibold text-amber-950">
+                    {item.label} — {item.statusLabel}
+                  </span>
+                  {item.permalink && (
+                    <a
+                      href={item.permalink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-700 font-semibold hover:underline"
+                    >
+                      เปิดดู <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRepublishConfirm(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => handlePublishClick(true)}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                ยืนยันส่งซ้ำ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

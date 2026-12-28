@@ -5,6 +5,7 @@ import {
   Calendar,
   Camera,
   CheckCircle2,
+  ExternalLink,
   Eye,
   FileText,
   Film,
@@ -99,6 +100,7 @@ export default function PostFormModal({
   const [externalImageUrl, setExternalImageUrl] = useState('');
   const [publishMode, setPublishMode] = useState('auto'); // 'auto' | 'immediate'
   const [publishingNow, setPublishingNow] = useState(false);
+  const [republishConfirm, setRepublishConfirm] = useState(null);
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -147,6 +149,7 @@ export default function PostFormModal({
     });
     setExternalImageUrl('');
     setPublishMode('auto');
+    setRepublishConfirm(null);
     setShowLibraryPicker(false);
     setLibrarySearch('');
     setDuplicateCheck(null);
@@ -586,6 +589,11 @@ export default function PostFormModal({
       notify?.('error', 'กรุณากรอก Header และ Description');
       return null;
     }
+    const hasValidTime = /^\d{2}:\d{2}$/.test(String(form.planned_time || '').trim());
+    if (form.status === 'Scheduled' && (!form.planned_date || !hasValidTime)) {
+      notify?.('error', 'กรุณาระบุทั้งวันที่และเวลาโพสต์เมื่อตั้งสถานะเป็นกำหนดเวลา (Scheduled)');
+      return null;
+    }
 
     const videoOnly = form.media_items.filter((m) => m.kind === 'video').slice(0, 1);
     const thumbOnly = form.media_items.filter((m) => m.kind === 'thumbnail').slice(0, 1);
@@ -646,11 +654,44 @@ export default function PostFormModal({
     }
   };
 
-  const handleSaveAndPublish = async () => {
+  const handleSaveAndPublish = async (forceRepublish = false) => {
     if (form.target_platforms.length === 0) {
       notify?.('error', 'กรุณาติ๊กเลือกแพลตฟอร์มที่ต้องการอัปโหลดอย่างน้อย 1 ช่องทาง');
       return;
     }
+    const hasValidTime = /^\d{2}:\d{2}$/.test(String(form.planned_time || '').trim());
+    if (publishMode !== 'immediate' && (!form.planned_date || !hasValidTime)) {
+      notify?.(
+        'error',
+        'กรุณาระบุทั้งวันที่และเวลาที่ต้องการโพสต์ก่อนกดตั้งเวลา (หรือเลือก "โพสต์ทันทีเดี๋ยวนี้")',
+      );
+      return;
+    }
+    if (mode === 'edit' && !forceRepublish) {
+      const existingResults = initialPost?.publish_results || {};
+      const dupList = form.target_platforms
+        .map((pf) => {
+          const existing = existingResults[pf];
+          const isDone =
+            existing &&
+            (existing.status === 'published' || existing.status === 'scheduled') &&
+            Boolean(existing.post_id || existing.video_id);
+          if (!isDone) return null;
+          return {
+            platform: pf,
+            label: pf === 'facebook' ? 'Facebook' : 'YouTube',
+            statusLabel: existing.status === 'scheduled' ? 'ตั้งเวลาไว้แล้ว' : 'โพสต์แล้ว',
+            permalink: existing.permalink || '',
+          };
+        })
+        .filter(Boolean);
+      if (dupList.length > 0) {
+        setRepublishConfirm({ platforms: dupList });
+        return;
+      }
+    }
+
+    setRepublishConfirm(null);
     setSaving(true);
     setPublishingNow(true);
     try {
@@ -660,6 +701,7 @@ export default function PostFormModal({
       const pubRes = await api.publishPlannerPost(saved.id, {
         platforms: form.target_platforms,
         mode: publishMode,
+        force_republish: Boolean(forceRepublish),
         window_days: windowDays,
       });
 
@@ -961,12 +1003,13 @@ export default function PostFormModal({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1">
-                เวลาที่วางแผน (24 ชม. · ไม่บังคับ)
+                เวลาที่วางแผน (24 ชม. · บังคับเมื่อตั้งเวลา)
               </label>
               {(() => {
                 const match = String(form.planned_time || '').match(/^(\d{2}):(\d{2})$/);
                 const hourVal = match ? match[1] : '';
                 const minVal = match ? match[2] : '';
+                const needsTime = (form.status === 'Scheduled' || publishMode !== 'immediate') && !form.planned_time;
                 return (
                   <>
                     <div className="flex items-center gap-1.5">
@@ -980,7 +1023,9 @@ export default function PostFormModal({
                             planned_time: h ? `${h}:${minVal || '00'}` : '',
                           }));
                         }}
-                        className="flex-1 rounded-xl border border-slate-300 px-2.5 py-2 text-sm bg-white font-mono"
+                        className={`flex-1 rounded-xl border px-2.5 py-2 text-sm bg-white font-mono ${
+                          needsTime ? 'border-amber-400 bg-amber-50/40' : 'border-slate-300'
+                        }`}
                       >
                         <option value="">--</option>
                         {HOURS_24.map((h) => (
@@ -1000,7 +1045,9 @@ export default function PostFormModal({
                             planned_time: m ? `${hourVal || '09'}:${m}` : '',
                           }));
                         }}
-                        className="flex-1 rounded-xl border border-slate-300 px-2.5 py-2 text-sm bg-white font-mono"
+                        className={`flex-1 rounded-xl border px-2.5 py-2 text-sm bg-white font-mono ${
+                          needsTime ? 'border-amber-400 bg-amber-50/40' : 'border-slate-300'
+                        }`}
                       >
                         <option value="">--</option>
                         {MINUTES_60.map((m) => (
@@ -1587,7 +1634,7 @@ export default function PostFormModal({
             <button
               type="button"
               disabled={saving || uploadingMedia || uploadingThumb}
-              onClick={handleSaveAndPublish}
+              onClick={() => handleSaveAndPublish(false)}
               className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
             >
               {publishingNow ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}
@@ -1624,6 +1671,65 @@ export default function PostFormModal({
           </div>
         </div>
       </div>
+
+      {/* Duplicate Publish Confirmation Overlay */}
+      {republishConfirm && (
+        <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-slate-900/65 backdrop-blur-[1px]">
+          <div className="bg-white rounded-2xl border border-amber-300 shadow-2xl max-w-md w-full p-5 space-y-4">
+            <div className="flex items-start gap-3">
+              <div className="h-10 w-10 rounded-xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0">
+                <AlertTriangle className="h-5 w-5" />
+              </div>
+              <div className="space-y-1">
+                <h4 className="text-sm font-bold text-slate-900">
+                  ยืนยันการส่งโพสต์ซ้ำขึ้นแพลตฟอร์ม?
+                </h4>
+                <p className="text-xs text-slate-600 leading-relaxed">
+                  โพสต์นี้เคยส่งไปยังช่องทางด้านล่างไปแล้ว หากกดส่งซ้ำจะสร้างโพสต์หรือคิวตั้งเวลาเพิ่มอีก 1 รายการบนเพจ/ช่อง
+                </p>
+              </div>
+            </div>
+            <div className="space-y-1.5">
+              {republishConfirm.platforms.map((item) => (
+                <div
+                  key={item.platform}
+                  className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-xs"
+                >
+                  <span className="font-semibold text-amber-950">
+                    {item.label} — {item.statusLabel}
+                  </span>
+                  {item.permalink && (
+                    <a
+                      href={item.permalink}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="inline-flex items-center gap-1 text-blue-700 font-semibold hover:underline"
+                    >
+                      เปิดดู <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+            <div className="flex justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => setRepublishConfirm(null)}
+                className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-xs font-semibold text-slate-700 cursor-pointer"
+              >
+                ยกเลิก
+              </button>
+              <button
+                type="button"
+                onClick={() => handleSaveAndPublish(true)}
+                className="px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold cursor-pointer"
+              >
+                ยืนยันส่งซ้ำ
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

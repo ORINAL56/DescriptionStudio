@@ -139,6 +139,8 @@ export const api = {
     const qStr = qs.toString();
     return request(`/export/report${qStr ? `?${qStr}` : ''}`);
   },
+  syncReportMetrics: (payload = {}) =>
+    request('/export/report/sync-metrics', { method: 'POST', body: JSON.stringify(payload) }),
 
   // Settings
   getSettings: () => request('/settings'),

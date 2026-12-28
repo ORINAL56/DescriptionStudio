@@ -4,6 +4,7 @@ import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
+import JSZip from 'jszip';
 import { createApp } from '../index.js';
 
 describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
@@ -130,6 +131,38 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
         return;
       }
 
+      if (url.pathname === '/fb/777888999' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ id: '777888999', views: 320, post_id: '555001' }));
+        return;
+      }
+
+      if (url.pathname === '/fb/123456789_555001/insights' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            data: [
+              { name: 'post_total_media_view_unique', values: [{ value: 250 }] },
+              { name: 'post_media_view', values: [{ value: 340 }] },
+            ],
+          }),
+        );
+        return;
+      }
+
+      if (url.pathname === '/fb/123456789_999001/insights' && req.method === 'GET') {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(
+          JSON.stringify({
+            data: [
+              { name: 'post_total_media_view_unique', values: [{ value: 180 }] },
+              { name: 'post_media_view', values: [{ value: 210 }] },
+            ],
+          }),
+        );
+        return;
+      }
+
       // === YouTube OAuth + Data API v3 Mock ===
       if (url.pathname === '/yt-oauth/token' && req.method === 'POST') {
         ytRequests.push({ endpoint: 'token', body: textBody });
@@ -177,6 +210,24 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
       }
 
       if (url.pathname === '/yt/youtube/v3/videos' && req.method === 'GET') {
+        const part = url.searchParams.get('part') || '';
+        if (part.includes('statistics')) {
+          const ids = String(url.searchParams.get('id') || '')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+          ytRequests.push({ endpoint: 'videos_statistics', ids });
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(
+            JSON.stringify({
+              items: ids.map((id) => ({
+                id,
+                statistics: { viewCount: '1230', likeCount: '12' },
+              })),
+            }),
+          );
+          return;
+        }
         ytStatusPolls += 1;
         const uploadStatus = ytStatusPolls % 2 === 1 ? 'uploaded' : 'processed';
         ytRequests.push({
@@ -626,5 +677,142 @@ describe('Media Upload & Direct Publishing (Facebook Page & YouTube)', () => {
     assert.equal(shortsPub.body.results.youtube.thumbnail_applied, true);
     assert.equal(shortsPub.body.results.youtube.thumbnail_warning, '');
     assert.equal(ytRequests.some((r) => r.endpoint === 'thumbnails_set'), true);
+  });
+
+  it('requires planned_time when scheduling, blocks accidental republish with 409, syncs Reach/Views analytics, and exposes lifecycle endpoints', async () => {
+    const { body: pages } = await api('/api/pages');
+    const tp = pages.find((p) => p.slug === 'my-brand');
+
+    // 1. Scheduling without planned_time must return a clean Thai error (no accidental 09:00 default)
+    const noTimePost = await api('/api/planner', {
+      method: 'POST',
+      body: JSON.stringify({
+        page_id: tp.id,
+        product_name: 'สินค้าทดสอบไม่ใส่เวลา',
+        header: 'ทดสอบบังคับใส่เวลา',
+        description_text: 'โพสต์นี้ไม่มีเวลา',
+        planned_date: '2026-12-28',
+        planned_time: '',
+        status: 'Planned',
+        media_type: 'text',
+        target_platforms: ['facebook'],
+      }),
+    });
+    const noTimePub = await api(`/api/publish/post/${noTimePost.body.id}`, {
+      method: 'POST',
+      body: JSON.stringify({ platforms: ['facebook'], mode: 'scheduled' }),
+    });
+    assert.equal(noTimePub.status, 200);
+    assert.equal(noTimePub.body.ok, false);
+    assert.equal(noTimePub.body.results.facebook.status, 'failed');
+    assert.match(noTimePub.body.results.facebook.error, /กรุณาระบุเวลา/);
+
+    // 2. Duplicate publish guard returns HTTP 409 ALREADY_PUBLISHED unless force_republish: true
+    const timedPost = await api('/api/planner', {
+      method: 'POST',
+      body: JSON.stringify({
+        page_id: tp.id,
+        product_name: 'สินค้าทดสอบกันซ้ำ',
+        header: 'ทดสอบกันกดซ้ำ',
+        description_text: 'โพสต์ข้อความทดสอบ',
+        planned_date: '2026-12-28',
+        planned_time: '11:00',
+        status: 'Planned',
+        media_type: 'text',
+        target_platforms: ['facebook'],
+      }),
+    });
+    const firstPub = await api(`/api/publish/post/${timedPost.body.id}`, {
+      method: 'POST',
+      body: JSON.stringify({ platforms: ['facebook'], mode: 'scheduled' }),
+    });
+    assert.equal(firstPub.status, 200);
+    assert.equal(firstPub.body.ok, true);
+
+    const dupPub = await api(`/api/publish/post/${timedPost.body.id}`, {
+      method: 'POST',
+      body: JSON.stringify({ platforms: ['facebook'], mode: 'scheduled' }),
+    });
+    assert.equal(dupPub.status, 409);
+    assert.equal(dupPub.body.code, 'ALREADY_PUBLISHED');
+    assert.equal(dupPub.body.already_published.length, 1);
+
+    const forcedPub = await api(`/api/publish/post/${timedPost.body.id}`, {
+      method: 'POST',
+      body: JSON.stringify({ platforms: ['facebook'], mode: 'scheduled', force_republish: true }),
+    });
+    assert.equal(forcedPub.status, 200);
+    assert.equal(forcedPub.body.ok, true);
+
+    // 3. Sync Reach / Views metrics from Facebook & YouTube and verify report + Excel export
+    const vid = await uploadRaw('metrics-demo.mp4', 'video/mp4', Buffer.from('METRICS_VIDEO_BYTES'));
+    const publishedVideo = await api('/api/planner', {
+      method: 'POST',
+      body: JSON.stringify({
+        page_id: tp.id,
+        product_name: 'สินค้าวิเคราะห์ยอด',
+        header: 'ทดสอบ Reach และ Views',
+        description_text: 'วิดีโอทดสอบสถิติ',
+        planned_date: '2026-12-22',
+        planned_time: '09:00',
+        status: 'Planned',
+        media_type: 'video',
+        media_items: [vid.body],
+        target_platforms: ['facebook', 'youtube'],
+      }),
+    });
+    const pubNow = await api(`/api/publish/post/${publishedVideo.body.id}`, {
+      method: 'POST',
+      body: JSON.stringify({ platforms: ['facebook', 'youtube'], mode: 'immediate' }),
+    });
+    assert.equal(pubNow.status, 200);
+    assert.equal(pubNow.body.ok, true);
+
+    const syncRes = await api('/api/export/report/sync-metrics', {
+      method: 'POST',
+      body: JSON.stringify({
+        period: 'custom',
+        start_date: '2026-12-20',
+        end_date: '2026-12-24',
+        page_id: tp.id,
+      }),
+    });
+    assert.equal(syncRes.status, 200);
+    assert.equal(syncRes.body.sync.synced_posts, 1);
+    assert.equal(syncRes.body.sync.fb_synced, 1);
+    assert.equal(syncRes.body.sync.yt_synced, 1);
+    assert.equal(syncRes.body.report.summary.total_fb_reach, 250);
+    assert.equal(syncRes.body.report.summary.total_fb_views, 340);
+    assert.equal(syncRes.body.report.summary.total_yt_views, 1230);
+    assert.equal(syncRes.body.report.summary.total_views, 1570);
+
+    const xlsxRes = await fetch(
+      `${baseUrl}/api/export/report/xlsx?period=custom&start_date=2026-12-20&end_date=2026-12-24&page_id=${tp.id}`,
+    );
+    assert.equal(xlsxRes.status, 200);
+    const xlsxBuf = Buffer.from(await xlsxRes.arrayBuffer());
+    const zip = await JSZip.loadAsync(xlsxBuf);
+    const sheet4Xml = await zip.file('xl/worksheets/sheet4.xml').async('string');
+    assert.ok(sheet4Xml.includes('FB Reach'));
+    assert.ok(sheet4Xml.includes('FB Views'));
+    assert.ok(sheet4Xml.includes('YT Views'));
+    assert.ok(sheet4Xml.includes('<v>250</v>'));
+    assert.ok(sheet4Xml.includes('<v>340</v>'));
+    assert.ok(sheet4Xml.includes('<v>1230</v>'));
+
+    // 4. Desktop lifecycle heartbeat & beacon unload endpoints
+    const hbRes = await api('/api/lifecycle/heartbeat', {
+      method: 'POST',
+      body: JSON.stringify({ client_id: 'tab-test-1' }),
+    });
+    assert.equal(hbRes.status, 200);
+    assert.equal(hbRes.body.ok, true);
+
+    const unloadRes = await fetch(`${baseUrl}/api/lifecycle/unload`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'text/plain;charset=UTF-8' },
+      body: JSON.stringify({ client_id: 'tab-test-1' }),
+    });
+    assert.equal(unloadRes.status, 204);
   });
 });

@@ -47,6 +47,12 @@ async function main() {
   const appVersion = String(pkg.version || '1.0.0').trim();
 
   fs.mkdirSync(OUT_DATA_DIR, { recursive: true });
+  // Remove stale company pack ZIPs from older versions so only the latest pack remains
+  for (const name of fs.readdirSync(OUT_DIR)) {
+    if (/^DescriptionStudio-Company-.*\.zip$/i.test(name)) {
+      fs.unlinkSync(path.join(OUT_DIR, name));
+    }
+  }
   for (const suffix of ['', '-wal', '-shm']) {
     const candidate = `${OUT_DB}${suffix}`;
     if (fs.existsSync(candidate)) fs.unlinkSync(candidate);
